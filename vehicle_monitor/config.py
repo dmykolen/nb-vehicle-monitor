@@ -80,6 +80,7 @@ class Settings(BaseSettings):
 
     # --- output ----------------------------------------------------------
     show: bool = Field(False, description="Show live annotated window (needs display)")
+    web_port: int = Field(8077, description="Port for the review web UI (vehicle-monitor-review)")
     save_video: Path | None = Field(
         None, description="Write annotated video here for visual validation"
     )

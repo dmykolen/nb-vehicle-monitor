@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="uk" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Камера 5019 · Ревʼю детекцій</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
+<style type="text/tailwindcss">
+  @theme { --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; }
+  [x-cloak] { display: none !important; }
+</style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-200 font-sans antialiased
+             bg-[radial-gradient(60rem_30rem_at_10%_-10%,rgba(245,158,11,.14),transparent),radial-gradient(50rem_30rem_at_110%_10%,rgba(56,189,248,.10),transparent)]">
+<div x-data="app()" x-init="init()" x-cloak class="mx-auto max-w-7xl px-4 pb-24">
+
+  <header class="sticky top-0 z-30 -mx-4 mb-8 border-b border-white/5 bg-slate-950/80 px-4 py-4 backdrop-blur-xl">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-4">
+      <div class="grid size-11 place-items-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-xl shadow-lg shadow-amber-500/25">🚛</div>
+      <div class="mr-auto">
+        <h1 class="bg-gradient-to-r from-amber-300 via-orange-300 to-amber-400 bg-clip-text text-xl font-black tracking-tight text-transparent">Камера 5019 · Новоодеська</h1>
+        <p class="text-xs text-slate-400">Ревʼю транспорту, що їде до елеватора конкурента</p>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-3 py-1.5 font-semibold text-amber-300 ring-1 ring-amber-400/30">
+          <span class="relative flex size-2"><span class="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-75"></span><span class="relative inline-flex size-2 rounded-full bg-amber-400"></span></span>
+          <span x-text="`${stats.by_status?.pending ?? 0} очікують`"></span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <section class="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+    <template x-for="c in cards" :key="c.label">
+      <div class="group rounded-2xl bg-white/5 p-5 ring-1 ring-white/10 backdrop-blur transition-all duration-300 hover:-translate-y-1 hover:bg-white/10 hover:shadow-xl" :class="c.glow">
+        <p class="text-xs font-medium uppercase tracking-wider text-slate-400" x-text="c.label"></p>
+        <p class="mt-2 text-3xl font-black tabular-nums" :class="c.color" x-text="c.value()"></p>
+      </div>
+    </template>
+  </section>
+
+  <section class="mb-8 rounded-2xl bg-white/5 p-5 ring-1 ring-white/10 backdrop-blur">
+    <div class="mb-4 flex items-baseline justify-between">
+      <h2 class="font-bold">Детекції по датах</h2>
+      <p class="text-xs text-slate-400">клік по стовпчику = фільтр</p>
+    </div>
+    <div class="flex h-32 items-end gap-2">
+      <template x-for="[d, n] in Object.entries(stats.by_date ?? {})" :key="d">
+        <button @click="filters.date = filters.date === d ? '' : d; load()"
+                class="group flex h-full flex-1 cursor-pointer flex-col items-center justify-end gap-1 transition-transform hover:scale-105">
+          <span class="text-xs font-bold text-amber-300 opacity-0 transition-opacity group-hover:opacity-100" x-text="n"></span>
+          <div class="w-full max-w-16 rounded-t-lg bg-gradient-to-t from-amber-600 to-amber-300 shadow-lg shadow-amber-900/40 transition-all"
+               :class="filters.date === d && 'ring-2 ring-amber-300'"
+               :style="`height:${Math.max(8, n / Math.max(...Object.values(stats.by_date)) * 100)}%`"></div>
+          <span class="text-[10px] text-slate-400" x-text="fmtDate(d)"></span>
+        </button>
+      </template>
+    </div>
+  </section>
+
+  <section class="mb-6 flex flex-wrap items-center gap-3">
+    <input type="date" x-model="filters.date" @change="load()"
+           class="rounded-xl border-0 bg-white/5 px-4 py-2.5 text-sm ring-1 ring-white/10 transition focus:ring-2 focus:ring-amber-400 [color-scheme:dark]">
+    <div class="flex overflow-hidden rounded-xl ring-1 ring-white/10">
+      <template x-for="s in [['','Всі'],['pending','Очікують'],['confirmed','Підтверджені'],['rejected','Відхилені']]" :key="s[0]">
+        <button @click="filters.status = s[0]; load()" x-text="s[1]"
+                class="px-4 py-2.5 text-sm font-medium transition-colors"
+                :class="filters.status === s[0] ? 'bg-amber-400/20 text-amber-300' : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'"></button>
+      </template>
+    </div>
+    <button x-show="filters.date || filters.status" @click="filters = {date:'', status:''}; load()"
+            class="rounded-xl bg-white/5 px-4 py-2.5 text-sm text-slate-400 ring-1 ring-white/10 transition hover:bg-rose-500/20 hover:text-rose-300">✕ скинути</button>
+    <p class="ml-auto text-sm text-slate-400"><span class="font-bold text-slate-200" x-text="events.length"></span> подій</p>
+  </section>
+
+  <section class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+    <template x-for="e in events" :key="e.id">
+      <article class="group overflow-hidden rounded-2xl bg-white/5 ring-1 ring-white/10 backdrop-blur transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-amber-900/20 hover:ring-amber-400/40">
+        <button class="relative block w-full cursor-pointer overflow-hidden" @click="open(e)">
+          <img :src="e.crop_url" loading="lazy" class="h-40 w-full object-cover transition-transform duration-500 group-hover:scale-110" alt="crop">
+          <span class="absolute left-3 top-3 rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-wide backdrop-blur"
+                :class="badge(e.class_name)" x-text="e.true_label || e.class_name"></span>
+          <span class="absolute right-3 top-3 rounded-full px-2.5 py-1 text-xs font-semibold backdrop-blur" :class="statusPill(e.review_status).cls"
+                x-text="statusPill(e.review_status).label"></span>
+        </button>
+        <div class="space-y-3 p-4">
+          <div class="flex items-center justify-between text-sm">
+            <span class="font-semibold" x-text="fmtTs(e.created_at)"></span>
+            <span class="text-slate-400" x-text="`відео ${e.video_ts_s}s · трек ${e.track_id}`"></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+              <div class="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-700" :style="`width:${e.confidence*100}%`"></div>
+            </div>
+            <span class="text-xs tabular-nums text-slate-400" x-text="e.confidence ? (e.confidence*100).toFixed(0)+'%' : 'рух'"></span>
+          </div>
+          <p x-show="e.notes" class="truncate text-xs italic text-slate-400" x-text="'💬 ' + e.notes"></p>
+          <div class="flex gap-2">
+            <button @click="quick(e, 'confirmed')"
+                    class="flex-1 rounded-xl bg-emerald-500/15 py-2 text-sm font-semibold text-emerald-300 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/30 active:scale-95">✓ Так</button>
+            <button @click="quick(e, 'rejected')"
+                    class="flex-1 rounded-xl bg-rose-500/15 py-2 text-sm font-semibold text-rose-300 ring-1 ring-rose-400/30 transition hover:bg-rose-500/30 active:scale-95">✕ Ні</button>
+            <button @click="open(e)"
+                    class="rounded-xl bg-white/5 px-3 py-2 text-sm text-slate-300 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-95">⋯</button>
+          </div>
+        </div>
+      </article>
+    </template>
+    <p x-show="!events.length" class="col-span-full rounded-2xl bg-white/5 p-12 text-center text-slate-400 ring-1 ring-white/10">Немає подій за вибраними фільтрами</p>
+  </section>
+
+  <section class="mt-10 rounded-2xl bg-white/5 p-5 ring-1 ring-white/10 backdrop-blur">
+    <div class="mb-4 flex flex-wrap items-center gap-3">
+      <h2 class="mr-auto font-bold">🎬 Анотовані відео</h2>
+      <select x-model="video" class="rounded-xl border-0 bg-slate-900 px-4 py-2 text-sm ring-1 ring-white/10 focus:ring-2 focus:ring-amber-400">
+        <template x-for="v in videos" :key="v.url"><option :value="v.url" x-text="v.name"></option></template>
+      </select>
+    </div>
+    <video x-show="video" :src="video" controls class="aspect-[704/576] w-full rounded-xl bg-black shadow-2xl"></video>
+  </section>
+
+  <!-- modal -->
+  <div x-show="modal" x-transition.opacity class="fixed inset-0 z-40 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" @click.self="modal = null" @keydown.escape.window="modal = null">
+    <div x-show="modal" x-transition:enter="transition duration-200" x-transition:enter-start="scale-95 opacity-0"
+         class="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl bg-slate-900 p-6 shadow-2xl ring-1 ring-white/15">
+      <template x-if="modal">
+        <div class="space-y-5">
+          <div class="flex items-start justify-between">
+            <div>
+              <h3 class="text-lg font-bold">Подія #<span x-text="modal.id"></span> · <span class="capitalize" x-text="modal.class_name"></span></h3>
+              <p class="text-sm text-slate-400" x-text="`${fmtTs(modal.created_at)} · ${modal.video_ts_s}s відео · кадр ${modal.frame_index} · трек ${modal.track_id} · conf ${modal.confidence}`"></p>
+            </div>
+            <button @click="modal = null" class="rounded-full bg-white/5 p-2 leading-none text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300">✕</button>
+          </div>
+          <img :src="modal.frame_url" class="w-full rounded-2xl ring-1 ring-white/10" alt="frame">
+          <div class="flex items-end gap-4">
+            <img :src="modal.crop_url" class="h-28 rounded-xl ring-1 ring-white/10" alt="crop">
+            <div class="flex-1">
+              <p class="mb-2 text-sm font-medium text-slate-400">Справжній клас:</p>
+              <div class="flex flex-wrap gap-2">
+                <template x-for="c in stats.classes" :key="c">
+                  <button @click="modal.true_label = modal.true_label === c ? null : c" x-text="c"
+                          class="rounded-full px-4 py-1.5 text-sm font-medium capitalize transition active:scale-95"
+                          :class="(modal.true_label ?? modal.class_name) === c ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/30' : 'bg-white/5 text-slate-300 ring-1 ring-white/10 hover:bg-white/15'"></button>
+                </template>
+              </div>
+            </div>
+          </div>
+          <textarea x-model="modal.notes" rows="2" placeholder="Коментар…"
+                    class="w-full resize-none rounded-xl border-0 bg-white/5 px-4 py-3 text-sm placeholder-slate-500 ring-1 ring-white/10 transition focus:ring-2 focus:ring-amber-400"></textarea>
+          <div class="flex gap-3">
+            <button @click="save(modal, 'confirmed')"
+                    class="flex-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3 font-bold text-white shadow-lg shadow-emerald-900/40 transition hover:brightness-110 active:scale-95">✓ Підтвердити</button>
+            <button @click="save(modal, 'rejected')"
+                    class="flex-1 rounded-xl bg-gradient-to-r from-rose-500 to-red-500 py-3 font-bold text-white shadow-lg shadow-rose-900/40 transition hover:brightness-110 active:scale-95">✕ Відхилити</button>
+            <button @click="save(modal)"
+                    class="rounded-xl bg-white/10 px-5 py-3 font-semibold text-slate-200 ring-1 ring-white/15 transition hover:bg-white/20 active:scale-95">Зберегти</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <div x-show="toast" x-transition.opacity.duration.300ms
+       class="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-emerald-500/90 px-6 py-3 text-sm font-bold text-white shadow-2xl backdrop-blur" x-text="toast"></div>
+</div>
+
+<script>
+function app() {
+  return {
+    events: [], stats: {}, videos: [], video: '', modal: null, toast: '',
+    filters: { date: '', status: '' },
+    cards: [],
+    async init() {
+      this.cards = [
+        { label: 'Всього', value: () => this.stats.total ?? 0, color: 'text-slate-100', glow: 'hover:shadow-slate-500/10' },
+        { label: 'Сьогодні', value: () => this.stats.by_date?.[new Date().toISOString().slice(0, 10)] ?? 0, color: 'text-sky-300', glow: 'hover:shadow-sky-500/20' },
+        { label: 'Очікують', value: () => this.stats.by_status?.pending ?? 0, color: 'text-amber-300', glow: 'hover:shadow-amber-500/20' },
+        { label: 'Підтверджено', value: () => this.stats.by_status?.confirmed ?? 0, color: 'text-emerald-300', glow: 'hover:shadow-emerald-500/20' },
+        { label: 'Відхилено', value: () => this.stats.by_status?.rejected ?? 0, color: 'text-rose-300', glow: 'hover:shadow-rose-500/20' },
+      ];
+      await this.load();
+      this.videos = await (await fetch('/api/videos')).json();
+      this.video = this.videos.find(v => v.name.includes('annotated'))?.url ?? this.videos[0]?.url ?? '';
+    },
+    async load() {
+      const q = new URLSearchParams(Object.entries(this.filters).filter(([, v]) => v));
+      [this.events, this.stats] = await Promise.all([
+        (await fetch('/api/events?' + q)).json(), (await fetch('/api/stats')).json()]);
+    },
+    async patch(e, body) {
+      const r = await fetch('/api/events/' + e.id, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) return this.notify('⚠ Помилка збереження');
+      await this.load();
+    },
+    quick(e, status) { this.patch(e, { review_status: status }); this.notify(status === 'confirmed' ? '✓ Підтверджено' : '✕ Відхилено'); },
+    save(e, status) {
+      this.patch(e, { review_status: status, true_label: e.true_label, notes: e.notes });
+      this.modal = null; this.notify('Збережено');
+    },
+    open(e) { this.modal = JSON.parse(JSON.stringify(e)); },
+    notify(msg) { this.toast = msg; setTimeout(() => this.toast = '', 1800); },
+    fmtDate: d => new Date(d).toLocaleDateString('uk', { day: '2-digit', month: '2-digit' }),
+    fmtTs: t => new Date(t).toLocaleString('uk', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    badge(c) {
+      return { truck: 'bg-amber-400/90 text-slate-950', car: 'bg-sky-400/90 text-slate-950',
+               bus: 'bg-violet-400/90 text-white' }[c] ?? 'bg-slate-500/90 text-white';
+    },
+    statusPill(s) {
+      return { pending: { label: '⏳ очікує', cls: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40 animate-pulse' },
+               confirmed: { label: '✓ так', cls: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40' },
+               rejected: { label: '✕ ні', cls: 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-400/40' } }[s];
+    },
+  };
+}
+</script>
+</body>
+</html>
