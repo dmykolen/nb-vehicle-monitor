@@ -1,0 +1,13 @@
+# ByteTrack tuned for tiny, low-confidence distant trucks (camera 5019).
+# Lower thresholds than the Ultralytics default keep tracks alive across the
+# sparse 0.1-0.3 conf detections this scene produces; a longer buffer survives
+# tree occlusions near the junction.
+# fuse_score off is the key setting: with it on, IoU gets multiplied by the
+# 0.1-0.3 confidences this scene produces and association keeps failing.
+tracker_type: bytetrack
+track_high_thresh: 0.1
+track_low_thresh: 0.05
+new_track_thresh: 0.2
+track_buffer: 60
+match_thresh: 0.8
+fuse_score: False

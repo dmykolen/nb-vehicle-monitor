@@ -1,0 +1,91 @@
+"""Configuration via pydantic-settings.
+
+Source priority (highest wins): CLI args > environment variables > .env > defaults.
+Env vars use the ``VM_`` prefix, e.g. ``VM_SOURCE=rtsp://...``; CLI flags are
+kebab-case, e.g. ``--vid-stride 3``. Run with ``--help`` for the full list.
+"""
+
+from pathlib import Path
+from typing import Literal
+
+import torch
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="VM_",
+        env_file=".env",
+        cli_parse_args=True,
+        cli_kebab_case=True,
+        cli_implicit_flags=True,
+        extra="ignore",
+        protected_namespaces=(),
+    )
+
+    # --- input -----------------------------------------------------------
+    source: str = Field("cam_output_025.mp4", description="Video file path or rtsp:// URL")
+
+    # --- detection -------------------------------------------------------
+    model: str = Field("yolo11x.pt", description="Ultralytics weights (COCO-pretrained)")
+    device: str = Field("auto", description="'auto', 'cpu', 'cuda:0' or GPU index like '0'")
+    roi: tuple[int, int, int, int] = Field(
+        (120, 95, 300, 38),
+        description="x,y,w,h band around the monitored road; only this crop is analysed "
+        "(zoom for tiny trucks + keeps other roads out of the count)",
+    )
+    imgsz: int = Field(1280, description="Inference size for the ROI band (~4.3x zoom)")
+    conf: float = Field(0.05, description="Detection floor; low on purpose — counting has its own guards")
+    iou: float = Field(0.5, description="NMS IoU threshold")
+    classes: list[int] = Field(
+        [2, 3, 5, 7],
+        description="COCO class ids to keep (2=car, 3=motorcycle, 5=bus, 7=truck) — "
+        "everything moving left-to-right gets logged with its class name",
+    )
+    vid_stride: int = Field(1, description="Process every Nth frame; 1 = all 12 fps")
+    augment: bool = Field(False, description="Test-time augmentation: denser detections, ~2x slower")
+    motion: bool = Field(
+        True,
+        description="Fuse frame-difference candidates into the tracker: the camera is "
+        "static, so motion catches trucks YOLO cannot see (dusk, blur)",
+    )
+    motion_min_area: int = Field(100, description="Min moving-blob area (px^2) in the ROI band")
+    enhance: bool = Field(True, description="CLAHE contrast boost of the band before YOLO")
+    tracker: str = Field(
+        "bytetrack_grain.yaml",
+        description="Ultralytics tracker config; bundled file or your own path",
+    )
+
+    # --- counting --------------------------------------------------------
+    line: tuple[int, int, int, int] = Field(
+        (280, 105, 280, 130),
+        description="Counting line x1,y1,x2,y2 in full-frame coords, across the tree-free "
+        "stretch of the upper road, right before the fork to our own elevator",
+    )
+    direction: Literal["ltr", "rtl"] = Field(
+        "ltr", description="Counted crossing direction (ltr = left-to-right, red arrow)"
+    )
+    min_hits: int = Field(8, description="Track must be seen on this many processed frames")
+    min_travel_px: int = Field(40, description="Net movement along direction before counting")
+    min_box_area: int = Field(80, description="Ignore boxes smaller than this (px^2), noise guard")
+    cooldown_s: float = Field(
+        6.0, description="Suppress line-born re-identified tracks re-counting for this long"
+    )
+    dedup_px: int = Field(20, description="Crossing-point radius used with cooldown_s")
+
+    # --- persistence -----------------------------------------------------
+    db_url: str = Field("sqlite:///data/events.db", description="SQLAlchemy database URL")
+    evidence_dir: Path = Field(Path("data/evidence"), description="Where evidence JPEGs go")
+
+    # --- output ----------------------------------------------------------
+    show: bool = Field(False, description="Show live annotated window (needs display)")
+    save_video: Path | None = Field(
+        None, description="Write annotated video here for visual validation"
+    )
+    log_level: str = Field("INFO", description="Logging level")
+
+    def resolved_device(self) -> str:
+        if self.device != "auto":
+            return self.device
+        return "0" if torch.cuda.is_available() else "cpu"

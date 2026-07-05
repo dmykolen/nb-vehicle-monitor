@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+data/
+runs/
+*.pt
+
+validations*
+*.mp4
+*.db
+*.log
+*.png
