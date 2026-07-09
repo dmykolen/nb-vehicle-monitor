@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.139.0",
+    "httpx>=0.28.1",
     "lap>=0.5.13",
     "opencv-python>=5.0.0.93",
     "pydantic>=2.13.4",
@@ -17,7 +18,8 @@ dependencies = [
 
 [project.scripts]
 vehicle-monitor = "vehicle_monitor.app:main"
-vehicle-monitor-review = "vehicle_monitor.webui:main"
+vehicle-monitor-ui = "vehicle_monitor.webui:main"
+vehicle-monitor-batch = "vehicle_monitor.batch:main"
 
 [build-system]
 requires = ["uv_build>=0.9,<0.10"]

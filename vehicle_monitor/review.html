@@ -86,7 +86,8 @@
         </button>
         <div class="space-y-3 p-4">
           <div class="flex items-center justify-between text-sm">
-            <span class="font-semibold" x-text="fmtTs(e.created_at)"></span>
+            <span class="font-semibold" :title="e.captured_at ? 'час зйомки' : 'час обробки'"
+                  x-text="fmtTs(e.captured_at ?? e.created_at)"></span>
             <span class="text-slate-400" x-text="`відео ${e.video_ts_s}s · трек ${e.track_id}`"></span>
           </div>
           <div class="flex items-center gap-2">
@@ -129,7 +130,8 @@
           <div class="flex items-start justify-between">
             <div>
               <h3 class="text-lg font-bold">Подія #<span x-text="modal.id"></span> · <span class="capitalize" x-text="modal.class_name"></span></h3>
-              <p class="text-sm text-slate-400" x-text="`${fmtTs(modal.created_at)} · ${modal.video_ts_s}s відео · кадр ${modal.frame_index} · трек ${modal.track_id} · conf ${modal.confidence}`"></p>
+              <p class="text-sm text-slate-400" x-text="`Зйомка: ${modal.captured_at ? fmtTs(modal.captured_at) : '—'} · оброблено ${fmtTs(modal.created_at)} · ${modal.video_ts_s}s відео · кадр ${modal.frame_index} · трек ${modal.track_id} · conf ${modal.confidence}`"></p>
+              <p class="text-xs text-slate-500" x-show="modal.source" x-text="'📁 ' + modal.source"></p>
             </div>
             <button @click="modal = null" class="rounded-full bg-white/5 p-2 leading-none text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-300">✕</button>
           </div>

@@ -126,6 +126,11 @@ class LineCounter:
                 return True
         return False
 
+    def reset(self) -> None:
+        """Drop all track state (used across skipped night gaps)."""
+        self._tracks.clear()
+        self._recent.clear()
+
     def drop_stale(self, now: float, max_age_s: float = 120.0) -> None:
         """Forget tracks not updated for a while (bounded memory on long runs).
 

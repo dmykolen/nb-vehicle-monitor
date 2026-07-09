@@ -46,15 +46,26 @@ def _overlap(a, b) -> float:
 
 
 class HybridTracker:
-    def __init__(self, cfg, tracker_yaml: str, device: str) -> None:
+    def __init__(self, cfg, tracker_yaml: str, device: str, sx: float = 1.0) -> None:
         self.cfg = cfg
         self.device = device
+        self.sx = sx  # frame-width scale vs the 704px reference calibration
         self.model = YOLO(cfg.model)
         self.names = self.model.names
-        self.tracker = BYTETracker(IterableSimpleNamespace(**YAML.load(tracker_yaml)))
+        self._tracker_args = IterableSimpleNamespace(**YAML.load(tracker_yaml))
+        self.tracker = BYTETracker(self._tracker_args)
         self.clahe = cv2.createCLAHE(2.5, (8, 8))
         self._grays: deque[np.ndarray] = deque(maxlen=4)  # ~0.25 s lag at 12 fps
         self._cls_by_track: dict[int, tuple[float, int]] = {}  # tid -> (conf, cls)
+
+    def reset(self) -> None:
+        """Drop all track state (used across skipped night gaps).
+
+        A fresh BYTETracker instance keeps the global id sequence running, so
+        post-gap ids never clash with pre-gap ones in the counter.
+        """
+        self.tracker = BYTETracker(self._tracker_args)
+        self._grays.clear()
 
     def _enhance(self, band: np.ndarray) -> np.ndarray:
         """CLAHE on lightness: recovers low-contrast dusk frames for YOLO."""
@@ -78,8 +89,9 @@ class HybridTracker:
         mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
         n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         boxes = []
+        s = self.sx
         for x, y, w, h, area in stats[1:]:
-            if area < self.cfg.motion_min_area or w > 110 or h > 40 or w < 8:
+            if area < self.cfg.motion_min_area or w > 110 * s or h > 40 * s or w < 8 * s:
                 continue  # too small = noise/leaves, too big = lighting change
             boxes.append([float(x), float(y), float(x + w), float(y + h)])
         return boxes
@@ -113,7 +125,7 @@ class HybridTracker:
             if best_cls >= 0:
                 name = self.names[best_cls]
             else:  # never YOLO-confirmed: classify by width at this camera range
-                name = "truck" if (x2 - x1) >= 28 else "car"
+                name = "truck" if (x2 - x1) >= 28 * self.sx else "car"
             out.append(Tracked(tid, (float(x1), float(y1), float(x2), float(y2)),
                                best_cls, name, best_conf))
         if len(self._cls_by_track) > 10000:  # bound memory on long runs

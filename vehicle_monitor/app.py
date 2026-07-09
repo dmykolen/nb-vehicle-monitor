@@ -5,26 +5,32 @@ upscaled via ``imgsz``: that keeps the other roads out of the count and makes
 the ~30 px distant trucks detectable. Detection is hybrid (see ``hybrid.py``):
 YOLO for classes and daylight boxes, frame-difference motion for recall in
 dusk/blur, both fused by Ultralytics' BYTETracker. This module decides *when a
-crossing counts* and persists the event.
+crossing counts*, skips night footage, and persists events with the real
+capture time.
 """
 
 import logging
+import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import cv2
 import torch
+from sqlalchemy import select
 from ultralytics.utils.plotting import save_one_box
 
-from .config import Settings
+from .config import REF_SIZE, Settings
 from .counter import LineCounter
-from .db import TruckEvent, make_session_factory
+from .db import Run, TruckEvent, make_session_factory
 from .hybrid import HybridTracker
 
 log = logging.getLogger("vehicle_monitor")
 
 GREEN, RED = (60, 220, 60), (0, 0, 255)
+CAM_NAME_RE = re.compile(r"_(\d{8})_(\d{6})__")  # cam_5019_20260701_040000__... (UTC)
+NIGHT_PROBE_S = 1.0  # how often to re-check brightness while in night mode
+NIGHT_ON_PROBES = 5  # consecutive dark probes before night mode engages
 
 
 def is_stream(source: str) -> bool:
@@ -35,6 +41,45 @@ def resolve_tracker(name: str) -> str:
     """Allow bundled tracker configs by bare filename, else pass through."""
     bundled = Path(__file__).parent / name
     return str(bundled) if bundled.is_file() else name
+
+
+def limit_cpu_threads(n: int) -> None:
+    """Cap CPU parallelism so several instances don't peg every core.
+
+    Uncapped, torch (16) + opencv (32) + the HEVC decoder spawn ~100 threads
+    per process; two processes on a 32-core box thrash the scheduler and the
+    desktop stops responding. ``vid_stride``-heavy GPU work is unaffected.
+    """
+    cv2.setNumThreads(n)
+    torch.set_num_threads(n)
+
+
+def clear_source(session_factory, source: str) -> int:
+    """Delete prior events + evidence files for a source (idempotent re-runs)."""
+    with session_factory() as s:
+        rows = list(s.scalars(select(TruckEvent).where(TruckEvent.source == source)))
+        for e in rows:
+            for p in (e.frame_path, e.crop_path):
+                Path(p).unlink(missing_ok=True)
+            s.delete(e)
+        s.commit()
+    return len(rows)
+
+
+def infer_capture_start(source: str, fps: float, frames: float) -> datetime | None:
+    """Real-world time of the first frame, best effort, in local time.
+
+    Priority: explicit config > UTC timestamp in an Axxon-export filename >
+    file mtime minus duration (camera segments get their mtime when closed).
+    """
+    p = Path(source)
+    if m := CAM_NAME_RE.search(p.name):
+        utc = datetime.strptime(f"{m[1]}{m[2]}", "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+        return utc.astimezone().replace(tzinfo=None)
+    if p.is_file() and fps > 0 and frames > 0:
+        end = datetime.fromtimestamp(p.stat().st_mtime)
+        return end - timedelta(seconds=frames / fps)
+    return None
 
 
 def annotate(frame, cfg: Settings, boxes, total: int, counted=None):
@@ -63,9 +108,14 @@ def annotate(frame, cfg: Settings, boxes, total: int, counted=None):
     return out
 
 
-def save_evidence(frame, cfg: Settings, boxes, total, box_xyxy, ts, track_id):
-    """Write annotated full frame + tight crop; returns their paths."""
-    stem = f"{ts:%Y%m%d_%H%M%S}_id{track_id}_{ts.microsecond // 1000:03d}"
+def save_evidence(frame, cfg: Settings, boxes, total, box_xyxy, stamp: datetime,
+                  source_stem: str, track_id: int):
+    """Write annotated full frame + tight crop; returns their paths.
+
+    The name embeds the source file and the capture timestamp, so parallel
+    app instances can never collide.
+    """
+    stem = f"{source_stem}_{stamp:%Y%m%d_%H%M%S}_{stamp.microsecond // 1000:03d}_id{track_id}"
     cfg.evidence_dir.mkdir(parents=True, exist_ok=True)
     frame_path = cfg.evidence_dir / f"{stem}_frame.jpg"
     crop_path = cfg.evidence_dir / f"{stem}_crop.jpg"
@@ -76,16 +126,12 @@ def save_evidence(frame, cfg: Settings, boxes, total, box_xyxy, ts, track_id):
 
 
 def run(cfg: Settings) -> int:
+    limit_cpu_threads(cfg.cpu_threads)
     device = cfg.resolved_device()
-    log.info("source=%s model=%s device=%s roi=%s line=%s dir=%s",
-             cfg.source, cfg.model, device, cfg.roi, cfg.line, cfg.direction)
-
-    hybrid = HybridTracker(cfg, resolve_tracker(cfg.tracker), device)
-    counter = LineCounter(cfg.line, cfg.direction, cfg.min_hits,
-                          cfg.min_travel_px, cfg.cooldown_s, cfg.dedup_px)
     session_factory = make_session_factory(cfg.db_url)
-    rx, ry, rw, rh = cfg.roi
-    offset = torch.tensor([rx, ry, rx, ry], dtype=torch.float32)
+    if not is_stream(cfg.source):
+        if removed := clear_source(session_factory, cfg.source):
+            log.info("re-run: cleared %d prior event(s) for %s", removed, cfg.source)
 
     cap = cv2.VideoCapture(cfg.source)
     if not cap.isOpened():
@@ -93,9 +139,37 @@ def run(cfg: Settings) -> int:
     streaming = is_stream(cfg.source)
     fps = cap.get(cv2.CAP_PROP_FPS)
     fps = fps if 0 < fps < 1000 else 12.0  # camera 5019 default
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or REF_SIZE[0]
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or REF_SIZE[1]
+    n_frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+
+    capture_start = cfg.capture_start
+    if capture_start is None and not streaming:
+        capture_start = infer_capture_start(cfg.source, fps, n_frames)
+    cfg = cfg.scaled_to(w, h)
+    log.info("source=%s %dx%d@%.0ffps device=%s roi=%s line=%s capture_start=%s",
+             cfg.source, w, h, fps, device, cfg.roi, cfg.line, capture_start)
+
+    hybrid = HybridTracker(cfg, resolve_tracker(cfg.tracker), device, sx=w / REF_SIZE[0])
+    counter = LineCounter(cfg.line, cfg.direction, cfg.min_hits,
+                          cfg.min_travel_px, cfg.cooldown_s, cfg.dedup_px)
+    rx, ry, rw, rh = cfg.roi
+    offset = torch.tensor([rx, ry, rx, ry], dtype=torch.float32)
+    source_stem = Path(cfg.source).stem if not streaming else "stream"
+
+    with session_factory() as s:
+        run_row = Run(source=cfg.source, device=device,
+                      capture_start=capture_start)
+        s.add(run_row)
+        s.commit()
+        run_id = run_row.id
+
     t0 = time.monotonic()
     writer: cv2.VideoWriter | None = None
     frame_idx, processed, total = -1, 0, 0
+    night = False
+    dark_probes = 0
+    probe_every = max(int(fps * NIGHT_PROBE_S), 1)
 
     while True:
         if not cap.grab():
@@ -103,14 +177,33 @@ def run(cfg: Settings) -> int:
         frame_idx += 1
         if frame_idx % cfg.vid_stride:
             continue
+        if night and frame_idx % probe_every:
+            continue  # decode-only fast-forward between brightness probes
         ok, frame = cap.retrieve()
         if not ok:
             break
-        processed += 1
         # source timestamp: frame-accurate for files, wall-clock for streams
         video_ts = frame_idx / fps if not streaming else time.monotonic() - t0
-
         band = frame[ry:ry + rh, rx:rx + rw]
+
+        if cfg.night_luma > 0:
+            luma = float(cv2.cvtColor(band, cv2.COLOR_BGR2GRAY).mean())
+            if luma < cfg.night_luma:
+                dark_probes += 1
+                if not night and dark_probes >= NIGHT_ON_PROBES:
+                    night = True
+                    hybrid.reset()
+                    counter.reset()
+                    log.info("night at %.1f min (luma %.0f): skipping", video_ts / 60, luma)
+                if night:
+                    continue
+            else:
+                dark_probes = 0
+                if night:
+                    night = False
+                    log.info("daylight at %.1f min (luma %.0f): resuming", video_ts / 60, luma)
+
+        processed += 1
         boxes = []  # full-frame coords, for annotation
         for tr in hybrid.process(band):
             xyxy = torch.tensor(tr.xyxy) + offset
@@ -125,11 +218,15 @@ def run(cfg: Settings) -> int:
             if crossing is None:
                 continue
             total += 1
-            now = datetime.now().astimezone()
+            captured = (capture_start + timedelta(seconds=video_ts)
+                        if capture_start else None)
+            stamp = captured or datetime.now()
             frame_path, crop_path = save_evidence(
-                frame, cfg, boxes, total, xyxy, now, tr.track_id)
-            with session_factory() as session:
-                session.add(TruckEvent(
+                frame, cfg, boxes, total, xyxy, stamp, source_stem, tr.track_id)
+            with session_factory() as s:
+                s.add(TruckEvent(
+                    captured_at=captured,
+                    source=cfg.source,
                     video_ts_s=round(video_ts, 2),
                     frame_index=frame_idx,
                     track_id=tr.track_id,
@@ -140,21 +237,23 @@ def run(cfg: Settings) -> int:
                     frame_path=frame_path,
                     crop_path=crop_path,
                 ))
-                session.commit()
-            log.info("COUNT #%d: %s conf=%.2f track=%d at %.1fs -> %s",
-                     total, tr.class_name, tr.confidence, tr.track_id, video_ts, crop_path)
+                s.commit()
+            log.info("COUNT #%d: %s conf=%.2f track=%d at %s (%.1fs) -> %s",
+                     total, tr.class_name, tr.confidence, tr.track_id,
+                     captured or "?", video_ts, crop_path)
 
         if processed % 300 == 0:
             counter.drop_stale(video_ts)
         if processed % 3600 == 0:
-            log.info("processed %.1f min, %d counted so far", video_ts / 60, total)
+            log.info("%s: %.1f min in, %d counted, %.1fx realtime",
+                     source_stem, video_ts / 60, total,
+                     video_ts / max(time.monotonic() - t0, 1e-6))
 
         if cfg.save_video or cfg.show:
             annotated = annotate(frame, cfg, boxes, total)
             if cfg.save_video:
                 if writer is None:
                     cfg.save_video.parent.mkdir(parents=True, exist_ok=True)
-                    h, w = annotated.shape[:2]
                     writer = cv2.VideoWriter(str(cfg.save_video),
                                              cv2.VideoWriter_fourcc(*"mp4v"),
                                              max(fps / cfg.vid_stride, 1), (w, h))
@@ -168,7 +267,13 @@ def run(cfg: Settings) -> int:
     if writer is not None:
         writer.release()
     cv2.destroyAllWindows()
-    log.info("finished: %d truck(s) counted towards competitor elevator", total)
+    with session_factory() as s:
+        row = s.get(Run, run_id)
+        row.finished_at = datetime.now(timezone.utc)
+        row.events = total
+        s.commit()
+    log.info("finished %s: %d counted in %.1f min wall time",
+             cfg.source, total, (time.monotonic() - t0) / 60)
     return total
 
 
@@ -177,10 +282,6 @@ def main() -> None:
     logging.basicConfig(
         level=cfg.log_level.upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        handlers=[
-            logging.StreamHandler(),
-            logging.FileHandler("app.log"),
-        ],
     )
     if not is_stream(cfg.source):
         run(cfg)

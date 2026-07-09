@@ -36,12 +36,19 @@ def _serialize(e: TruckEvent) -> dict:
 
     return {
         "id": e.id, "created_at": e.created_at.isoformat() + "Z",
+        "captured_at": e.captured_at.isoformat() if e.captured_at else None,
+        "source": e.source,
         "video_ts_s": e.video_ts_s, "frame_index": e.frame_index,
         "track_id": e.track_id, "class_name": e.class_name,
         "confidence": e.confidence, "direction": e.direction,
         "review_status": e.review_status, "true_label": e.true_label,
         "notes": e.notes, "frame_url": url(e.frame_path), "crop_url": url(e.crop_path),
     }
+
+
+def _event_date():
+    """Business date of an event: capture date when known, else processing date."""
+    return func.date(func.coalesce(TruckEvent.captured_at, TruckEvent.created_at))
 
 
 def _codec(path: Path) -> str:
@@ -74,9 +81,10 @@ def create_app(cfg: Settings) -> FastAPI:
 
     @app.get("/api/events")
     def events(date: str | None = None, status: str | None = None):
-        q = select(TruckEvent).order_by(TruckEvent.created_at.desc())
+        q = select(TruckEvent).order_by(
+            func.coalesce(TruckEvent.captured_at, TruckEvent.created_at).desc())
         if date:
-            q = q.where(func.date(TruckEvent.created_at) == date)
+            q = q.where(_event_date() == date)
         if status:
             q = q.where(TruckEvent.review_status == status)
         with session_factory() as s:
@@ -88,8 +96,8 @@ def create_app(cfg: Settings) -> FastAPI:
             by_status = dict(s.execute(
                 select(TruckEvent.review_status, func.count()).group_by(TruckEvent.review_status)).all())
             by_date = dict(s.execute(
-                select(func.date(TruckEvent.created_at), func.count())
-                .group_by(func.date(TruckEvent.created_at)).order_by(func.date(TruckEvent.created_at))).all())
+                select(_event_date(), func.count())
+                .group_by(_event_date()).order_by(_event_date())).all())
             by_class = dict(s.execute(
                 select(TruckEvent.class_name, func.count()).group_by(TruckEvent.class_name)).all())
         return {"total": sum(by_status.values()), "by_status": by_status,

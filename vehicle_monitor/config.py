@@ -3,14 +3,21 @@
 Source priority (highest wins): CLI args > environment variables > .env > defaults.
 Env vars use the ``VM_`` prefix, e.g. ``VM_SOURCE=rtsp://...``; CLI flags are
 kebab-case, e.g. ``--vid-stride 3``. Run with ``--help`` for the full list.
+
+All pixel coordinates/thresholds are calibrated for the camera's 704x576
+substream (``REF_SIZE``); at runtime they are scaled to the actual frame size,
+so the 1920x1080 main-stream exports work with the same config.
 """
 
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
 import torch
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REF_SIZE = (704, 576)
 
 
 class Settings(BaseSettings):
@@ -25,11 +32,27 @@ class Settings(BaseSettings):
     )
 
     # --- input -----------------------------------------------------------
-    source: str = Field("cam_output_025.mp4", description="Video file path or rtsp:// URL")
+    source: str = Field("short_check_video.mp4", description="Video file path or rtsp:// URL")
+    capture_start: datetime | None = Field(
+        None,
+        description="Real-world time of the video's first frame (local). If unset, "
+        "inferred from a cam_<id>_YYYYMMDD_HHMMSS__... filename (UTC) or from "
+        "file mtime minus duration",
+    )
+    night_luma: float = Field(
+        30.0,
+        description="Skip processing while the road band is darker than this mean "
+        "luma (0..255); 0 disables night skipping",
+    )
 
     # --- detection -------------------------------------------------------
     model: str = Field("yolo11x.pt", description="Ultralytics weights (COCO-pretrained)")
     device: str = Field("auto", description="'auto', 'cpu', 'cuda:0' or GPU index like '0'")
+    cpu_threads: int = Field(
+        4,
+        description="Cap torch/opencv CPU threads per process. Prevents all-core "
+        "thrash that freezes the desktop when several instances run at once",
+    )
     roi: tuple[int, int, int, int] = Field(
         (120, 95, 300, 38),
         description="x,y,w,h band around the monitored road; only this crop is analysed "
@@ -90,3 +113,19 @@ class Settings(BaseSettings):
         if self.device != "auto":
             return self.device
         return "0" if torch.cuda.is_available() else "cpu"
+
+    def scaled_to(self, w: int, h: int) -> "Settings":
+        """Copy with pixel coords/thresholds scaled from REF_SIZE to w x h."""
+        if (w, h) == REF_SIZE:
+            return self
+        sx, sy = w / REF_SIZE[0], h / REF_SIZE[1]
+        rx, ry, rw, rh = self.roi
+        x1, y1, x2, y2 = self.line
+        return self.model_copy(update={
+            "roi": (round(rx * sx), round(ry * sy), round(rw * sx), round(rh * sy)),
+            "line": (round(x1 * sx), round(y1 * sy), round(x2 * sx), round(y2 * sy)),
+            "min_travel_px": round(self.min_travel_px * sx),
+            "dedup_px": round(self.dedup_px * sx),
+            "min_box_area": round(self.min_box_area * sx * sy),
+            "motion_min_area": round(self.motion_min_area * sx * sy),
+        })

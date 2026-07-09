@@ -14,3 +14,6 @@ validations*
 *.db
 *.log
 *.png
+
+.bkp
+video_06_07_08_rsync/
