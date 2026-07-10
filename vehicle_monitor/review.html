@@ -59,6 +59,30 @@
     </div>
   </section>
 
+  <section class="mb-4 overflow-hidden rounded-2xl bg-gradient-to-r from-white/[.07] to-white/[.03] p-3 ring-1 ring-white/10 backdrop-blur">
+    <div class="flex items-center gap-3">
+      <p class="shrink-0 pl-1 text-xs font-bold uppercase tracking-[.18em] text-slate-500">Клас</p>
+      <div class="flex min-w-0 flex-1 gap-2 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button @click="filters.class_name = ''; load()" :aria-pressed="!filters.class_name"
+                class="flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition-all duration-200 active:scale-95"
+                :class="!filters.class_name ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/25 ring-1 ring-amber-300/60' : 'bg-white/5 text-slate-300 ring-1 ring-white/10 hover:bg-white/10 hover:text-white'">
+          <span>✦</span><span>Всі класи</span>
+          <span class="rounded-md bg-black/15 px-1.5 py-0.5 text-[11px] tabular-nums" x-text="Object.values(stats.by_class ?? {}).reduce((sum, n) => sum + n, 0)"></span>
+        </button>
+        <template x-for="c in stats.classes ?? []" :key="c">
+          <button @click="filters.class_name = filters.class_name === c ? '' : c; load()"
+                  :aria-pressed="filters.class_name === c"
+                  class="flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold capitalize transition-all duration-200 active:scale-95"
+                  :class="filters.class_name === c ? classPill(c).active : classPill(c).idle">
+            <span class="text-base leading-none" x-text="classPill(c).icon"></span>
+            <span x-text="c"></span>
+            <span class="rounded-md bg-black/15 px-1.5 py-0.5 text-[11px] tabular-nums" x-text="stats.by_class?.[c] ?? 0"></span>
+          </button>
+        </template>
+      </div>
+    </div>
+  </section>
+
   <section class="mb-6 flex flex-wrap items-center gap-3">
     <input type="date" x-model="filters.date" @change="load()"
            class="rounded-xl border-0 bg-white/5 px-4 py-2.5 text-sm ring-1 ring-white/10 transition focus:ring-2 focus:ring-amber-400 [color-scheme:dark]">
@@ -69,7 +93,8 @@
                 :class="filters.status === s[0] ? 'bg-amber-400/20 text-amber-300' : 'bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'"></button>
       </template>
     </div>
-    <button x-show="filters.date || filters.status" @click="filters = {date:'', status:''}; load()"
+    <button x-show="filters.date || filters.status || filters.class_name"
+            @click="filters = {date:'', status:'', class_name:''}; load()"
             class="rounded-xl bg-white/5 px-4 py-2.5 text-sm text-slate-400 ring-1 ring-white/10 transition hover:bg-rose-500/20 hover:text-rose-300">✕ скинути</button>
     <p class="ml-auto text-sm text-slate-400"><span class="font-bold text-slate-200" x-text="events.length"></span> подій</p>
   </section>
@@ -80,7 +105,7 @@
         <button class="relative block w-full cursor-pointer overflow-hidden" @click="open(e)">
           <img :src="e.crop_url" loading="lazy" class="h-40 w-full object-cover transition-transform duration-500 group-hover:scale-110" alt="crop">
           <span class="absolute left-3 top-3 rounded-full px-2.5 py-1 text-xs font-bold uppercase tracking-wide backdrop-blur"
-                :class="badge(e.class_name)" x-text="e.true_label || e.class_name"></span>
+                :class="badge(displayClass(e))" x-text="displayClass(e)"></span>
           <span class="absolute right-3 top-3 rounded-full px-2.5 py-1 text-xs font-semibold backdrop-blur" :class="statusPill(e.review_status).cls"
                 x-text="statusPill(e.review_status).label"></span>
         </button>
@@ -129,7 +154,7 @@
         <div class="space-y-5">
           <div class="flex items-start justify-between">
             <div>
-              <h3 class="text-lg font-bold">Подія #<span x-text="modal.id"></span> · <span class="capitalize" x-text="modal.class_name"></span></h3>
+              <h3 class="text-lg font-bold">Подія #<span x-text="modal.id"></span> · <span class="capitalize" x-text="displayClass(modal)"></span></h3>
               <p class="text-sm text-slate-400" x-text="`Зйомка: ${modal.captured_at ? fmtTs(modal.captured_at) : '—'} · оброблено ${fmtTs(modal.created_at)} · ${modal.video_ts_s}s відео · кадр ${modal.frame_index} · трек ${modal.track_id} · conf ${modal.confidence}`"></p>
               <p class="text-xs text-slate-500" x-show="modal.source" x-text="'📁 ' + modal.source"></p>
             </div>
@@ -144,7 +169,7 @@
                 <template x-for="c in stats.classes" :key="c">
                   <button @click="modal.true_label = modal.true_label === c ? null : c" x-text="c"
                           class="rounded-full px-4 py-1.5 text-sm font-medium capitalize transition active:scale-95"
-                          :class="(modal.true_label ?? modal.class_name) === c ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/30' : 'bg-white/5 text-slate-300 ring-1 ring-white/10 hover:bg-white/15'"></button>
+                          :class="displayClass(modal) === c ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/30' : 'bg-white/5 text-slate-300 ring-1 ring-white/10 hover:bg-white/15'"></button>
                 </template>
               </div>
             </div>
@@ -172,7 +197,7 @@
 function app() {
   return {
     events: [], stats: {}, videos: [], video: '', modal: null, toast: '',
-    filters: { date: '', status: '' },
+    filters: { date: '', status: '', class_name: '' },
     cards: [],
     async init() {
       this.cards = [
@@ -189,7 +214,7 @@ function app() {
     async load() {
       const q = new URLSearchParams(Object.entries(this.filters).filter(([, v]) => v));
       [this.events, this.stats] = await Promise.all([
-        (await fetch('/api/events?' + q)).json(), (await fetch('/api/stats')).json()]);
+        (await fetch('/api/events?' + q)).json(), (await fetch('/api/stats?' + q)).json()]);
     },
     async patch(e, body) {
       const r = await fetch('/api/events/' + e.id, {
@@ -204,11 +229,21 @@ function app() {
     },
     open(e) { this.modal = JSON.parse(JSON.stringify(e)); },
     notify(msg) { this.toast = msg; setTimeout(() => this.toast = '', 1800); },
+    displayClass: e => (e.true_label ?? '').trim() || e.effective_class_name || e.class_name,
     fmtDate: d => new Date(d).toLocaleDateString('uk', { day: '2-digit', month: '2-digit' }),
     fmtTs: t => new Date(t).toLocaleString('uk', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    classPill(c) {
+      return {
+        truck: { icon: '🚛', active: 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/25 ring-1 ring-amber-300/60', idle: 'bg-amber-400/10 text-amber-300 ring-1 ring-amber-400/25 hover:bg-amber-400/20' },
+        car: { icon: '🚗', active: 'bg-gradient-to-r from-sky-400 to-cyan-500 text-slate-950 shadow-lg shadow-sky-500/25 ring-1 ring-sky-300/60', idle: 'bg-sky-400/10 text-sky-300 ring-1 ring-sky-400/25 hover:bg-sky-400/20' },
+        bus: { icon: '🚌', active: 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white shadow-lg shadow-violet-500/25 ring-1 ring-violet-300/60', idle: 'bg-violet-400/10 text-violet-300 ring-1 ring-violet-400/25 hover:bg-violet-400/20' },
+        motorcycle: { icon: '🏍️', active: 'bg-gradient-to-r from-fuchsia-500 to-rose-500 text-white shadow-lg shadow-fuchsia-500/25 ring-1 ring-fuchsia-300/60', idle: 'bg-fuchsia-400/10 text-fuchsia-300 ring-1 ring-fuchsia-400/25 hover:bg-fuchsia-400/20' },
+        other: { icon: '◆', active: 'bg-gradient-to-r from-slate-400 to-slate-600 text-white shadow-lg shadow-slate-500/25 ring-1 ring-slate-300/50', idle: 'bg-slate-400/10 text-slate-300 ring-1 ring-slate-400/25 hover:bg-slate-400/20' },
+      }[c] ?? { icon: '●', active: 'bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-950 shadow-lg shadow-emerald-500/25 ring-1 ring-emerald-300/60', idle: 'bg-emerald-400/10 text-emerald-300 ring-1 ring-emerald-400/25 hover:bg-emerald-400/20' };
+    },
     badge(c) {
       return { truck: 'bg-amber-400/90 text-slate-950', car: 'bg-sky-400/90 text-slate-950',
-               bus: 'bg-violet-400/90 text-white' }[c] ?? 'bg-slate-500/90 text-white';
+               bus: 'bg-violet-400/90 text-white', motorcycle: 'bg-fuchsia-400/90 text-white' }[c] ?? 'bg-slate-500/90 text-white';
     },
     statusPill(s) {
       return { pending: { label: '⏳ очікує', cls: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40 animate-pulse' },
