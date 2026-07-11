@@ -40,22 +40,64 @@
     </template>
   </section>
 
-  <section class="mb-8 rounded-2xl bg-white/5 p-5 ring-1 ring-white/10 backdrop-blur">
-    <div class="mb-4 flex items-baseline justify-between">
-      <h2 class="font-bold">Детекції по датах</h2>
-      <p class="text-xs text-slate-400">клік по стовпчику = фільтр</p>
+  <section class="mb-8 space-y-5 rounded-2xl bg-gradient-to-br from-white/[.08] to-white/[.02] p-5 ring-1 ring-white/10 backdrop-blur">
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 class="mr-auto flex items-center gap-2 text-lg font-black">
+        <span class="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 text-sm shadow-lg shadow-amber-500/25">📊</span>
+        Аналітика
+      </h2>
+      <input type="date" x-model="range.from" @change="loadAnalytics()" title="від"
+             class="rounded-xl border-0 bg-white/5 px-3 py-2 text-sm ring-1 ring-white/10 focus:ring-2 focus:ring-amber-400 [color-scheme:dark]">
+      <span class="text-slate-500">—</span>
+      <input type="date" x-model="range.to" @change="loadAnalytics()" title="до"
+             class="rounded-xl border-0 bg-white/5 px-3 py-2 text-sm ring-1 ring-white/10 focus:ring-2 focus:ring-amber-400 [color-scheme:dark]">
+      <button @click="range.trucksOnly = !range.trucksOnly; loadAnalytics()"
+              class="rounded-xl px-3.5 py-2 text-sm font-bold transition active:scale-95"
+              :class="range.trucksOnly ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/25' : 'bg-white/5 text-slate-300 ring-1 ring-white/10 hover:bg-white/10'">🚛 Лише зерновози</button>
+      <a :href="exportUrl('export.csv')" download
+         class="rounded-xl bg-emerald-500/15 px-3.5 py-2 text-sm font-semibold text-emerald-300 ring-1 ring-emerald-400/30 transition hover:bg-emerald-500/30 active:scale-95">⬇ Події CSV</a>
+      <a :href="exportUrl('summary.csv')" download
+         class="rounded-xl bg-sky-500/15 px-3.5 py-2 text-sm font-semibold text-sky-300 ring-1 ring-sky-400/30 transition hover:bg-sky-500/30 active:scale-95">⬇ Зведення CSV</a>
     </div>
-    <div class="flex h-32 items-end gap-2">
-      <template x-for="[d, n] in Object.entries(stats.by_date ?? {})" :key="d">
-        <button @click="filters.date = filters.date === d ? '' : d; load()"
-                class="group flex h-full flex-1 cursor-pointer flex-col items-center justify-end gap-1 transition-transform hover:scale-105">
-          <span class="text-xs font-bold text-amber-300 opacity-0 transition-opacity group-hover:opacity-100" x-text="n"></span>
-          <div class="w-full max-w-16 rounded-t-lg bg-gradient-to-t from-amber-600 to-amber-300 shadow-lg shadow-amber-900/40 transition-all"
-               :class="filters.date === d && 'ring-2 ring-amber-300'"
-               :style="`height:${Math.max(8, n / Math.max(...Object.values(stats.by_date)) * 100)}%`"></div>
-          <span class="text-[10px] text-slate-400" x-text="fmtDate(d)"></span>
-        </button>
+
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <template x-for="k in analyticsKpis()" :key="k.label">
+        <div class="rounded-xl bg-white/5 p-4 ring-1 ring-white/10">
+          <p class="text-[11px] font-medium uppercase tracking-wider text-slate-400" x-text="k.label"></p>
+          <p class="mt-1 text-2xl font-black tabular-nums" :class="k.color" x-text="k.value"></p>
+        </div>
       </template>
+    </div>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+      <div>
+        <p class="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">По днях <span class="text-slate-600">· клік = фільтр подій</span></p>
+        <div class="flex h-32 items-end gap-1.5" x-show="Object.keys(analytics.by_day ?? {}).length">
+          <template x-for="[d, n] in Object.entries(analytics.by_day ?? {})" :key="d">
+            <button @click="filters.date = filters.date === d ? '' : d; load()"
+                    class="group flex h-full flex-1 cursor-pointer flex-col items-center justify-end gap-1">
+              <span class="text-[10px] font-bold text-amber-300 opacity-0 transition group-hover:opacity-100" x-text="n"></span>
+              <div class="w-full rounded-t-md bg-gradient-to-t from-amber-600 to-amber-300 transition-all group-hover:brightness-125"
+                   :class="filters.date === d && 'ring-2 ring-amber-200'"
+                   :style="`height:${bar(n, analytics.by_day)}%`"></div>
+              <span class="text-[10px] text-slate-500" x-text="fmtDate(d)"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+      <div>
+        <p class="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">По годинах доби <span class="text-slate-600">· коли їдуть</span></p>
+        <div class="flex h-32 items-end gap-0.5">
+          <template x-for="h in hours()" :key="h.h">
+            <div class="group flex h-full flex-1 flex-col items-stretch justify-end">
+              <div class="w-full rounded-t-sm bg-gradient-to-t from-sky-600 to-sky-300 transition-all group-hover:from-amber-500 group-hover:to-amber-300"
+                   :class="h.peak && '!from-amber-500 !to-amber-300'"
+                   :style="`height:${h.pct}%`" :title="`${h.h}:00 — ${h.n}`"></div>
+              <span class="mt-1 text-center text-[8px] text-slate-600" x-text="h.h % 6 === 0 ? h.h : ''"></span>
+            </div>
+          </template>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -196,8 +238,9 @@
 <script>
 function app() {
   return {
-    events: [], stats: {}, videos: [], video: '', modal: null, toast: '',
+    events: [], stats: {}, analytics: {}, videos: [], video: '', modal: null, toast: '',
     filters: { date: '', status: '', class_name: '' },
+    range: { from: '', to: '', trucksOnly: false },
     cards: [],
     async init() {
       this.cards = [
@@ -207,7 +250,7 @@ function app() {
         { label: 'Підтверджено', value: () => this.stats.by_status?.confirmed ?? 0, color: 'text-emerald-300', glow: 'hover:shadow-emerald-500/20' },
         { label: 'Відхилено', value: () => this.stats.by_status?.rejected ?? 0, color: 'text-rose-300', glow: 'hover:shadow-rose-500/20' },
       ];
-      await this.load();
+      await Promise.all([this.load(), this.loadAnalytics()]);
       this.videos = await (await fetch('/api/videos')).json();
       this.video = this.videos.find(v => v.name.includes('annotated'))?.url ?? this.videos[0]?.url ?? '';
     },
@@ -215,6 +258,34 @@ function app() {
       const q = new URLSearchParams(Object.entries(this.filters).filter(([, v]) => v));
       [this.events, this.stats] = await Promise.all([
         (await fetch('/api/events?' + q)).json(), (await fetch('/api/stats?' + q)).json()]);
+    },
+    rangeParams() {
+      const p = new URLSearchParams();
+      if (this.range.from) p.set('from', this.range.from);
+      if (this.range.to) p.set('to', this.range.to);
+      if (this.range.trucksOnly) p.set('class_name', 'truck');
+      return p;
+    },
+    async loadAnalytics() {
+      this.analytics = await (await fetch('/api/analytics?' + this.rangeParams())).json();
+    },
+    exportUrl(kind) { return '/api/' + kind + '?' + this.rangeParams(); },
+    analyticsKpis() {
+      const a = this.analytics;
+      return [
+        { label: 'Подій за період', value: a.total ?? 0, color: 'text-slate-100' },
+        { label: 'Зерновозів', value: a.trucks ?? 0, color: 'text-amber-300' },
+        { label: 'У середньому / день', value: a.avg_per_day ?? 0, color: 'text-sky-300' },
+        { label: 'Пік-година', value: a.peak_hour != null ? a.peak_hour + ':00' : '—', color: 'text-emerald-300' },
+      ];
+    },
+    bar(n, obj) { return Math.max(6, n / Math.max(1, ...Object.values(obj ?? {})) * 100); },
+    hours() {
+      const bh = this.analytics.by_hour ?? {}, max = Math.max(1, ...Object.values(bh));
+      return Array.from({ length: 24 }, (_, h) => {
+        const key = String(h).padStart(2, '0'), n = bh[key] ?? 0;
+        return { h, n, pct: n ? Math.max(6, n / max * 100) : 0, peak: key === this.analytics.peak_hour };
+      });
     },
     async patch(e, body) {
       const r = await fetch('/api/events/' + e.id, {
