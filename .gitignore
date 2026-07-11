@@ -20,3 +20,5 @@ video_06_07_08_rsync/
 data
 cam_5019*
 *.tar.gz
+data.*/
+failed_data

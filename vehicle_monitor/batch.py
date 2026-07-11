@@ -26,7 +26,7 @@ import cv2
 from pydantic import Field
 from sqlalchemy import func, select
 
-from .app import infer_capture_start
+from .app import infer_capture_start, setup_logging
 from .config import Settings
 from .db import Run, make_session_factory
 
@@ -39,6 +39,7 @@ class BatchSettings(Settings):
     devices: list[int] = Field([0], description="Physical GPU indices, e.g. --devices [0,1]")
     reprocess: bool = Field(False, description="Also process files that already finished")
     stagger_s: float = Field(4.0, description="Delay between launching children (CUDA init)")
+    log_dir: Path = Field(Path("data/logs"), description="Batch log + one log file per video")
 
 
 def probe(path: Path) -> tuple[float, float] | None:
@@ -61,16 +62,23 @@ def _env_value(v) -> str | None:
 
 
 def child_env(cfg: BatchSettings, source: str, device: int) -> dict[str, str]:
-    """Environment for one child: all Settings as VM_* + isolation + thread caps."""
+    """Environment for one child: all Settings as VM_* + GPU pin + thread caps.
+
+    The GPU is pinned via the real device index passed to Ultralytics (VM_DEVICE),
+    NOT via CUDA_VISIBLE_DEVICES: Ultralytics' select_device() overwrites
+    CUDA_VISIBLE_DEVICES from its ``device`` argument, so masking + device=0
+    silently lands every child on physical GPU 0. Passing device=<index>
+    directly routes each child to its own GPU.
+    """
     env = dict(os.environ)
     for name in Settings.model_fields:
-        if name in ("source", "device", "capture_start", "save_video"):
-            continue  # per-file / not forwarded
+        if name in ("source", "device", "capture_start", "save_video", "log_file"):
+            continue  # per-file / set explicitly below / not forwarded
         if (val := _env_value(getattr(cfg, name))) is not None:
             env[f"VM_{name.upper()}"] = val
     env["VM_SOURCE"] = source
-    env["VM_DEVICE"] = "0"  # the only visible GPU inside the child
-    env["CUDA_VISIBLE_DEVICES"] = str(device)
+    env["VM_DEVICE"] = str(device)
+    env["VM_LOG_FILE"] = str(cfg.log_dir / f"{Path(source).stem}.log")
     n = str(cfg.cpu_threads)
     env |= {"OMP_NUM_THREADS": n, "OPENBLAS_NUM_THREADS": n, "MKL_NUM_THREADS": n,
             "NUMEXPR_NUM_THREADS": n, "OPENCV_FFMPEG_CAPTURE_OPTIONS": f"threads;{n}"}
@@ -88,8 +96,8 @@ def launch(cfg: BatchSettings, source: str, device: int) -> subprocess.Popen:
 
 def main() -> None:
     cfg = BatchSettings()
-    logging.basicConfig(level=cfg.log_level.upper(),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    cfg.log_dir.mkdir(parents=True, exist_ok=True)
+    setup_logging(cfg.model_copy(update={"log_file": cfg.log_dir / "batch.log"}))
 
     session_factory = make_session_factory(cfg.db_url)
     with session_factory() as s:

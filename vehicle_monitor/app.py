@@ -43,6 +43,19 @@ def resolve_tracker(name: str) -> str:
     return str(bundled) if bundled.is_file() else name
 
 
+def setup_logging(cfg: Settings, prefix: str = "") -> None:
+    """Console logging, plus an optional append-mode file handler."""
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if cfg.log_file:
+        cfg.log_file.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(cfg.log_file, mode="a"))
+    logging.basicConfig(
+        level=cfg.log_level.upper(), force=True,
+        format=f"%(asctime)s %(levelname)s {prefix}%(name)s: %(message)s",
+        handlers=handlers,
+    )
+
+
 def limit_cpu_threads(n: int) -> None:
     """Cap CPU parallelism so several instances don't peg every core.
 
@@ -279,10 +292,7 @@ def run(cfg: Settings) -> int:
 
 def main() -> None:
     cfg = Settings()
-    logging.basicConfig(
-        level=cfg.log_level.upper(),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    setup_logging(cfg)
     if not is_stream(cfg.source):
         run(cfg)
         return

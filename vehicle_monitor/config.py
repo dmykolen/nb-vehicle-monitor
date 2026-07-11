@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     )
     motion_min_area: int = Field(100, description="Min moving-blob area (px^2) in the ROI band")
     enhance: bool = Field(True, description="CLAHE contrast boost of the band before YOLO")
+    auto_hires: bool = Field(
+        True,
+        description="On the 1920x1080 main-stream, auto-tune the detection profile "
+        "(recalibrated ROI/line, native imgsz, no CLAHE). Off = keep configured params",
+    )
+    fast: bool = Field(
+        False,
+        description="Trade accuracy for ~2x speed on hi-res long videos: smaller imgsz "
+        "and skip every other frame. May miss briefly-visible vehicles",
+    )
     tracker: str = Field(
         "bytetrack_grain.yaml",
         description="Ultralytics tracker config; bundled file or your own path",
@@ -104,6 +114,9 @@ class Settings(BaseSettings):
     # --- output ----------------------------------------------------------
     show: bool = Field(False, description="Show live annotated window (needs display)")
     web_port: int = Field(8077, description="Port for the review web UI (vehicle-monitor-review)")
+    log_file: Path | None = Field(
+        None, description="Also append logs to this file (batch writes one per video)"
+    )
     save_video: Path | None = Field(
         None, description="Write annotated video here for visual validation"
     )
@@ -115,17 +128,43 @@ class Settings(BaseSettings):
         return "0" if torch.cuda.is_available() else "cpu"
 
     def scaled_to(self, w: int, h: int) -> "Settings":
-        """Copy with pixel coords/thresholds scaled from REF_SIZE to w x h."""
+        """Copy with pixel coords/thresholds scaled from REF_SIZE to w x h.
+
+        On the high-res main-stream (``auto_hires``), also switch to a plain
+        YOLO profile: at ~2.7x the pixels a truck is directly detectable, so
+        motion+CLAHE only add wind-blown-tree false positives, and native imgsz
+        is both cleaner and faster than upscaling.
+        """
         if (w, h) == REF_SIZE:
             return self
         sx, sy = w / REF_SIZE[0], h / REF_SIZE[1]
         rx, ry, rw, rh = self.roi
         x1, y1, x2, y2 = self.line
-        return self.model_copy(update={
+        update = {
             "roi": (round(rx * sx), round(ry * sy), round(rw * sx), round(rh * sy)),
             "line": (round(x1 * sx), round(y1 * sy), round(x2 * sx), round(y2 * sy)),
             "min_travel_px": round(self.min_travel_px * sx),
             "dedup_px": round(self.dedup_px * sx),
             "min_box_area": round(self.min_box_area * sx * sy),
             "motion_min_area": round(self.motion_min_area * sx * sy),
-        })
+        }
+        if self.auto_hires and sx >= 1.8:
+            # The 16:9 main-stream is a different framing, not a uniform squish
+            # of the 5:4 substream: past x~780 the far road is hidden behind
+            # foreground trees, so linear-scaled coords put the line in an
+            # occlusion zone (this, not motion itself, caused the earlier false
+            # counts). ROI/line are recalibrated to the clean detection band.
+            # 8 fps + occlusion fragment YOLO tracks, so motion stays on for
+            # continuity but with a high blob-area floor: a truck is a big blob,
+            # wind-in-trees is small, and min_travel+direction reject the rest
+            # (verified 0 false counts on empty windy segments). enhance off:
+            # 1080p has enough detail without CLAHE. min_hits/min_travel are
+            # lower than the linear scale because visible track spans are short.
+            update |= {
+                "enhance": False, "conf": max(self.conf, 0.30), "imgsz": 960,
+                "roi": (330, 178, 490, 74), "line": (620, 190, 620, 250),
+                "min_hits": 4, "min_travel_px": 40, "motion_min_area": 1500,
+            }
+            if self.fast:  # ~2x faster, may miss briefly-visible vehicles
+                update |= {"imgsz": 640, "vid_stride": max(self.vid_stride, 2)}
+        return self.model_copy(update=update)
