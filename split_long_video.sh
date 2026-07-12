@@ -1,10 +1,10 @@
 #!/bin/bash
 
 
-FILE=cam_5019_20260701_040000__20260701_160000.mp4
+FILE=/home/dima/python-proj/Nibulon/vehicle_monitor_app_2/video_06_07_08_rsync/cam_5019_20260710_040000__20260710_160000.mp4
 N=10
 
-DEST_DIR=./data
+DEST_DIR=./video_20260710
 
 if [ ! -d "$DEST_DIR" ]; then
   mkdir -p "$DEST_DIR"
