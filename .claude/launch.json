@@ -4,7 +4,7 @@
     {
       "name": "review-ui",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "vehicle-monitor-review"],
+      "runtimeArgs": ["run", "vehicle-monitor-ui"],
       "port": 8077
     }
   ]

@@ -24,7 +24,7 @@ from ultralytics.trackers.byte_tracker import BYTETracker
 from ultralytics.utils import IterableSimpleNamespace, YAML
 
 MOTION_CLS = -1.0
-MOTION_PSEUDO_CONF = 0.5
+MOTION_PSEUDO_CONF = 0.21
 
 
 @dataclass
@@ -56,16 +56,15 @@ class HybridTracker:
         self.tracker = BYTETracker(self._tracker_args)
         self.clahe = cv2.createCLAHE(2.5, (8, 8))
         self._grays: deque[np.ndarray] = deque(maxlen=4)  # ~0.25 s lag at 12 fps
-        self._cls_by_track: dict[int, tuple[float, int]] = {}  # tid -> (conf, cls)
+        # tid -> cls -> [sum(confidence**2), max_confidence].  A weighted vote
+        # is more robust than letting one class-flipped frame label a whole track.
+        self._cls_by_track: dict[int, dict[int, list[float]]] = {}
 
     def reset(self) -> None:
-        """Drop all track state (used across skipped night gaps).
-
-        A fresh BYTETracker instance keeps the global id sequence running, so
-        post-gap ids never clash with pre-gap ones in the counter.
-        """
+        """Drop tracker, motion, and class state across skipped night gaps."""
         self.tracker = BYTETracker(self._tracker_args)
         self._grays.clear()
+        self._cls_by_track.clear()
 
     def _enhance(self, band: np.ndarray) -> np.ndarray:
         """CLAHE on lightness: recovers low-contrast dusk frames for YOLO."""
@@ -105,27 +104,52 @@ class HybridTracker:
             device=self.device, verbose=False,
         )[0]
         dets = result.boxes.data.cpu().tolist()  # [x1,y1,x2,y2,conf,cls]
+        # Keep detector evidence separate from the confidence passed to the
+        # tracker.  A motion match may boost a weak YOLO box for association,
+        # but it must not turn 0.06 of class evidence into a fake 0.21.
+        evidence = [(float(d[4]), int(d[5])) for d in dets]
 
         if self.cfg.motion:
-            yolo_boxes = [d[:4] for d in dets]
             for mb in self._motion_boxes(band):
-                if any(_overlap(mb, yb) > 0.4 for yb in yolo_boxes):
-                    continue  # YOLO already saw it, its box/class is better
-                dets.append([*mb, MOTION_PSEUDO_CONF, MOTION_CLS])
+                overlaps = [_overlap(mb, d[:4]) for d in dets]
+                if overlaps and max(overlaps) > 0.4:
+                    # Preserve the tighter YOLO geometry/class, but let the
+                    # motion observation keep a weak real detection associated.
+                    i = max(range(len(overlaps)), key=overlaps.__getitem__)
+                    dets[i][4] = max(dets[i][4], MOTION_PSEUDO_CONF)
+                else:
+                    dets.append([*mb, MOTION_PSEUDO_CONF, MOTION_CLS])
+                    evidence.append((0.0, -1))
 
         data = torch.tensor(dets, dtype=torch.float32) if dets else torch.zeros((0, 6))
         rows = self.tracker.update(Boxes(data, band.shape[:2]))
 
         out = []
-        for x1, y1, x2, y2, tid, conf, cls, _ in rows:
+        for x1, y1, x2, y2, tid, conf, cls, idx in rows:
             tid = int(tid)
-            if cls != MOTION_CLS and conf >= self._cls_by_track.get(tid, (0, 0))[0]:
-                self._cls_by_track[tid] = (float(conf), int(cls))
-            best_conf, best_cls = self._cls_by_track.get(tid, (0.0, -1))
-            if best_cls >= 0:
+            observed_conf, observed_cls = evidence[int(idx)]
+            if observed_cls >= 0:
+                score = self._cls_by_track.setdefault(tid, {}).setdefault(
+                    observed_cls, [0.0, 0.0]
+                )
+                score[0] += observed_conf**2
+                score[1] = max(score[1], observed_conf)
+            class_evidence = self._cls_by_track.get(tid, {})
+            if class_evidence:
+                best_cls, (_, best_conf) = max(
+                    class_evidence.items(), key=lambda item: item[1][0]
+                )
                 name = self.names[best_cls]
             else:  # never YOLO-confirmed: classify by width at this camera range
+                best_cls, best_conf = -1, 0.0
                 name = "truck" if (x2 - x1) >= 28 * self.sx else "car"
+            # At the calibrated 1080p counting band, a complete truck/bus is
+            # never this narrow.  COCO occasionally labels a 30-50 px car as
+            # truck for one or two frames; geometry is more reliable there.
+            if self.sx >= 1.8 and name in {"truck", "bus"} and (x2 - x1) < 22 * self.sx:
+                best_cls = 2
+                name = self.names[best_cls]
+                best_conf = class_evidence.get(best_cls, [0.0, 0.0])[1]
             out.append(Tracked(tid, (float(x1), float(y1), float(x2), float(y2)),
                                best_cls, name, best_conf))
         if len(self._cls_by_track) > 10000:  # bound memory on long runs

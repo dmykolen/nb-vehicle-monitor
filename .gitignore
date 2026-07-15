@@ -11,6 +11,10 @@ runs/
 
 validations*
 *.mp4
+!video_test/short_from_long_2.mp4
+!video_test/short_from_long_4.mp4
+!video_test/short_from_long_6.mp4
+!video_test/short_check_video.mp4
 *.db
 *.log
 *.png
@@ -20,3 +24,10 @@ video_06_07_08_rsync/
 data
 cam_5019*
 *.tar.gz
+data.*/
+failed_data
+tmp/
+.jez/
+try.ipynb
+.sync-logs/
+.sync-data.lock

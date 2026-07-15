@@ -5,13 +5,16 @@ videos transcoded once to H.264 (browsers cannot play OpenCV's mp4v) via the
 system ffmpeg into ``data/web/``.
 """
 
+import csv
+import io
 import logging
 import subprocess
+from collections import defaultdict
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -19,14 +22,9 @@ from sqlalchemy import func, select
 from .config import Settings
 from .db import TruckEvent, make_session_factory
 
-logging.basicConfig(level=logging.DEBUG, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-
-log = logging.getLogger("ui")
+log = logging.getLogger("vehicle_monitor.ui")
 WEB_CACHE = Path("data/web")
 CLASSES = ["truck", "car", "bus", "motorcycle", "other"]
-
-
-logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO)
 
 
 class Review(BaseModel):
@@ -61,6 +59,23 @@ def _event_date():
 def _effective_class_name():
     """Reviewed class when set, otherwise the detector's original class."""
     return func.coalesce(func.nullif(func.trim(TruckEvent.true_label), ""), TruckEvent.class_name)
+
+
+def _event_hour():
+    """Hour-of-day ('00'..'23') of the capture (or processing) time."""
+    return func.strftime("%H", func.coalesce(TruckEvent.captured_at, TruckEvent.created_at))
+
+
+def _range_filters(frm: str | None, to: str | None, class_name: str | None):
+    """Analytics filters: inclusive date range on business date + class."""
+    f = []
+    if frm:
+        f.append(_event_date() >= frm)
+    if to:
+        f.append(_event_date() <= to)
+    if class_name:
+        f.append(_effective_class_name() == class_name)
+    return f
 
 
 def _event_filters(
@@ -144,10 +159,93 @@ def create_app(cfg: Settings) -> FastAPI:
                 select(func.count()).select_from(TruckEvent)
                 .where(*_event_filters(date, status, class_name))
             ) or 0
-            log.info("stats: total=%d, by_status=%s, by_date=%s, by_class=%s",
-                     total, by_status, by_date, by_class)
         return {"total": total, "by_status": by_status,
                 "by_date": by_date, "by_class": by_class, "classes": CLASSES}
+
+    @app.get("/api/analytics")
+    def analytics(
+        frm: str | None = Query(None, alias="from"),
+        to: str | None = None,
+        class_name: str | None = None,
+    ):
+        filt = _range_filters(frm, to, class_name)
+        with session_factory() as s:
+            def grouped(expr):
+                return dict(s.execute(
+                    select(expr, func.count()).where(*filt)
+                    .group_by(expr).order_by(expr)).all())
+            by_day = grouped(_event_date())
+            by_hour = grouped(_event_hour())
+            by_class = grouped(_effective_class_name())
+            by_status = grouped(TruckEvent.review_status)
+        total = sum(by_status.values())
+        peak_hour = max(by_hour, key=by_hour.get) if by_hour else None
+        return {
+            "by_day": by_day, "by_hour": by_hour, "by_class": by_class,
+            "by_status": by_status, "total": total,
+            "trucks": by_class.get("truck", 0), "days": len(by_day),
+            "avg_per_day": round(total / len(by_day), 1) if by_day else 0,
+            "peak_hour": peak_hour, "classes": CLASSES,
+        }
+
+    @app.get("/api/export.csv")
+    def export_csv(
+        frm: str | None = Query(None, alias="from"),
+        to: str | None = None,
+        status: str | None = None,
+        class_name: str | None = None,
+    ):
+        filt = _range_filters(frm, to, class_name)
+        if status:
+            filt.append(TruckEvent.review_status == status)
+        with session_factory() as s:
+            rows = list(s.scalars(
+                select(TruckEvent).where(*filt)
+                .order_by(func.coalesce(TruckEvent.captured_at, TruckEvent.created_at))))
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["id", "captured_at", "processed_at", "source", "class_detected",
+                    "class_final", "confidence", "direction", "review_status",
+                    "true_label", "notes", "frame_path", "crop_path"])
+        for e in rows:
+            final = (e.true_label or "").strip() or e.class_name
+            w.writerow([e.id, e.captured_at.isoformat(sep=" ") if e.captured_at else "",
+                        e.created_at.isoformat(sep=" "), e.source, e.class_name, final,
+                        e.confidence, e.direction, e.review_status, e.true_label or "",
+                        (e.notes or "").replace("\n", " "), e.frame_path, e.crop_path])
+        return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": "attachment; filename=events.csv"})
+
+    @app.get("/api/summary.csv")
+    def summary_csv(
+        frm: str | None = Query(None, alias="from"),
+        to: str | None = None,
+        class_name: str | None = None,
+    ):
+        filt = _range_filters(frm, to, class_name)
+        day = _event_date()
+        with session_factory() as s:
+            cls_rows = s.execute(select(day, _effective_class_name(), func.count())
+                                 .where(*filt).group_by(day, _effective_class_name())).all()
+            st_rows = s.execute(select(day, TruckEvent.review_status, func.count())
+                                .where(*filt).group_by(day, TruckEvent.review_status)).all()
+        days: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for d, cls, n in cls_rows:
+            days[d][cls] += n
+            days[d]["total"] += n
+        for d, st, n in st_rows:
+            days[d][st] += n
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["date", "total", "truck", "car", "bus", "motorcycle", "other",
+                    "confirmed", "rejected", "pending"])
+        for d in sorted(days):
+            r = days[d]
+            w.writerow([d, r["total"], *(r.get(k, 0) for k in
+                        ("truck", "car", "bus", "motorcycle", "other",
+                         "confirmed", "rejected", "pending"))])
+        return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": "attachment; filename=daily_summary.csv"})
 
     @app.patch("/api/events/{event_id}")
     def review(event_id: int, r: Review):
@@ -182,7 +280,8 @@ def create_app(cfg: Settings) -> FastAPI:
 
 def main() -> None:
     cfg = Settings()
-    # logging.basicConfig(level=cfg.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=cfg.log_level.upper(),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     uvicorn.run(create_app(cfg), host="0.0.0.0", port=cfg.web_port, log_level="info")
 
 

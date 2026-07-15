@@ -1,0 +1,1763 @@
+<!doctype html>
+<html lang="uk">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vehicle Monitor — інтерактивна симуляція</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121a2c;
+      --panel-2: #172137;
+      --line: #283653;
+      --text: #eaf0ff;
+      --muted: #92a0bb;
+      --accent: #59d7ff;
+      --green: #49e29c;
+      --amber: #ffc45b;
+      --red: #ff6577;
+      --violet: #b89cff;
+      --shadow: 0 16px 45px rgba(0, 0, 0, .28);
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif
+    }
+
+    body {
+      overflow-x: hidden
+    }
+
+    button,
+    input,
+    select {
+      font: inherit
+    }
+
+    button {
+      cursor: pointer
+    }
+
+    .app {
+      max-width: 1800px;
+      margin: 0 auto;
+      padding: 18px
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(23, 33, 55, .96), rgba(15, 23, 40, .96));
+      border-radius: var(--radius);
+      box-shadow: var(--shadow)
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px
+    }
+
+    .logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      border: 1px solid #2f4668;
+      display: grid;
+      place-items: center;
+      background: #0d1628
+    }
+
+    .logo svg {
+      width: 26px
+    }
+
+    h1 {
+      font-size: 18px;
+      margin: 0;
+      font-weight: 750;
+      letter-spacing: .1px
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 3px
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 7px 10px;
+      color: var(--muted);
+      font-size: 12px;
+      background: #0d1526
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 14px rgba(73, 226, 156, .55)
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 292px minmax(580px, 1fr) 390px;
+      gap: 14px;
+      align-items: start
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden
+    }
+
+    .panel-head {
+      padding: 13px 15px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, .015)
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 720;
+      letter-spacing: .15px
+    }
+
+    .panel-sub {
+      font-size: 11px;
+      color: var(--muted)
+    }
+
+    .panel-body {
+      padding: 14px
+    }
+
+    .controls {
+      position: sticky;
+      top: 14px
+    }
+
+    .control-group {
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(40, 54, 83, .72)
+    }
+
+    .control-group:first-child {
+      padding-top: 0
+    }
+
+    .control-group:last-child {
+      border-bottom: 0;
+      padding-bottom: 0
+    }
+
+    .group-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: #aebbd3;
+      margin-bottom: 10px;
+      font-weight: 750
+    }
+
+    .field {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      margin: 9px 0
+    }
+
+    .field label {
+      font-size: 12px;
+      color: #c7d1e4
+    }
+
+    .value {
+      font-size: 11px;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums
+    }
+
+    select,
+    input[type=number] {
+      background: #0d1526;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 7px 9px;
+      min-width: 92px;
+      outline: none
+    }
+
+    input[type=range] {
+      width: 100%;
+      accent-color: var(--accent)
+    }
+
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 22px
+    }
+
+    .switch input {
+      display: none
+    }
+
+    .switch span {
+      position: absolute;
+      inset: 0;
+      background: #26334c;
+      border-radius: 999px;
+      border: 1px solid #34435e;
+      transition: .2s
+    }
+
+    .switch span:after {
+      content: "";
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #9aa8c1;
+      transition: .2s
+    }
+
+    .switch input:checked+span {
+      background: #174b58;
+      border-color: #2a8496
+    }
+
+    .switch input:checked+span:after {
+      transform: translateX(16px);
+      background: var(--accent)
+    }
+
+    .button-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px
+    }
+
+    .btn {
+      border: 1px solid var(--line);
+      background: #18233a;
+      color: var(--text);
+      padding: 9px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 650;
+      transition: .15s
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+      background: #1d2b47;
+      border-color: #3d5278
+    }
+
+    .btn.primary {
+      background: #0d5366;
+      border-color: #18768e
+    }
+
+    .btn.warn {
+      background: #513518;
+      border-color: #805522
+    }
+
+    .btn.danger {
+      background: #4f2029;
+      border-color: #7e3541
+    }
+
+    .btn.wide {
+      grid-column: 1/-1
+    }
+
+    .canvas-wrap {
+      padding: 0;
+      position: relative;
+      background: #070b13
+    }
+
+    #scene {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16/8.15;
+      background: #101827
+    }
+
+    .canvas-toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      background: #111a2d;
+      flex-wrap: wrap
+    }
+
+    .play-controls {
+      display: flex;
+      gap: 8px
+    }
+
+    .metric-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      padding: 10px;
+      background: #0d1424;
+      border-top: 1px solid var(--line)
+    }
+
+    .metric {
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #111a2c
+    }
+
+    .metric .k {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .5px
+    }
+
+    .metric .v {
+      font-size: 20px;
+      font-weight: 780;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums
+    }
+
+    .legend {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--muted)
+    }
+
+    .legend i {
+      width: 12px;
+      height: 8px;
+      border: 2px solid currentColor;
+      display: inline-block;
+      margin-right: 4px;
+      vertical-align: -1px
+    }
+
+    .legend .yolo {
+      color: var(--green)
+    }
+
+    .legend .motion {
+      color: var(--amber)
+    }
+
+    .legend .track {
+      color: var(--accent)
+    }
+
+    .legend .counted {
+      color: var(--red)
+    }
+
+    .legend .birth {
+      color: var(--violet)
+    }
+
+    .legend .previous {
+      color: var(--amber)
+    }
+
+    .legend .current {
+      color: var(--accent)
+    }
+
+    .point-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px
+    }
+
+    .point-key:before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, .08)
+    }
+
+    .canvas-wrap canvas {
+      touch-action: none
+    }
+
+    .geom-note {
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.5;
+      margin-top: 9px;
+      padding: 8px 9px;
+      border: 1px dashed #34435e;
+      border-radius: 9px;
+      background: #0d1526
+    }
+
+    .coord-pair {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      margin: 7px 0
+    }
+
+    .coord-pair label {
+      font-size: 11px;
+      color: #c7d1e4
+    }
+
+    .coord-pair .value {
+      min-width: 42px;
+      text-align: right
+    }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      padding: 12px
+    }
+
+    .pipe {
+      position: relative;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 10px 8px;
+      text-align: center;
+      color: var(--muted);
+      background: #111a2c;
+      font-size: 11px;
+      min-height: 56px;
+      display: grid;
+      place-items: center
+    }
+
+    .pipe:not(:last-child):after {
+      content: "›";
+      position: absolute;
+      right: -8px;
+      top: 17px;
+      color: #526381;
+      font-size: 18px;
+      z-index: 2
+    }
+
+    .pipe.active {
+      color: var(--text);
+      border-color: #2c7692;
+      background: #123344;
+      box-shadow: 0 0 0 1px rgba(89, 215, 255, .12) inset
+    }
+
+    .pipe.ok {
+      border-color: #276f54;
+      background: #143126
+    }
+
+    .pipe.skip {
+      border-color: #754b52;
+      background: #321d25
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: 1.15fr .85fr;
+      gap: 14px;
+      margin-top: 14px
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid rgba(40, 54, 83, .72);
+      font-size: 11px;
+      vertical-align: middle
+    }
+
+    th {
+      color: #93a2bc;
+      font-weight: 700;
+      background: #101829;
+      position: sticky;
+      top: 0
+    }
+
+    td {
+      color: #d9e1f0
+    }
+
+    .table-wrap {
+      max-height: 276px;
+      overflow: auto
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 4px 7px;
+      font-size: 10px;
+      border: 1px solid
+    }
+
+    .status.wait {
+      color: var(--amber);
+      border-color: #755822;
+      background: #322a18
+    }
+
+    .status.count {
+      color: var(--green);
+      border-color: #266a50;
+      background: #143126
+    }
+
+    .status.reject {
+      color: var(--red);
+      border-color: #703640;
+      background: #341c24
+    }
+
+    .status.track {
+      color: var(--accent);
+      border-color: #2d6172;
+      background: #12303c
+    }
+
+    .event-list {
+      max-height: 678px;
+      overflow: auto;
+      padding: 10px
+    }
+
+    .event {
+      display: grid;
+      grid-template-columns: 80px 1fr;
+      gap: 10px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 9px;
+      margin-bottom: 9px;
+      background: #10192a
+    }
+
+    .event img {
+      width: 80px;
+      height: 58px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #080c14;
+      border: 1px solid #31415e
+    }
+
+    .event-title {
+      font-size: 12px;
+      font-weight: 750
+    }
+
+    .event-meta {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45
+    }
+
+    .empty {
+      padding: 34px 18px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px
+    }
+
+    .audit {
+      max-height: 276px;
+      overflow: auto
+    }
+
+    .audit-row {
+      padding: 9px 11px;
+      border-bottom: 1px solid rgba(40, 54, 83, .65);
+      font-size: 11px;
+      color: #cbd5e7;
+      line-height: 1.4
+    }
+
+    .audit-row time {
+      color: #7486a4;
+      margin-right: 7px;
+      font-variant-numeric: tabular-nums
+    }
+
+    .help {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.55
+    }
+
+    .help strong {
+      color: #dfe7f5
+    }
+
+    .footer-note {
+      font-size: 10px;
+      color: #7888a5;
+      padding: 10px 13px;
+      border-top: 1px solid var(--line)
+    }
+
+    kbd {
+      font: inherit;
+      background: #0b1322;
+      border: 1px solid #34435d;
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      padding: 1px 5px;
+      color: #cbd5e6
+    }
+
+    @media(max-width:1320px) {
+      .grid {
+        grid-template-columns: 270px 1fr
+      }
+
+      .events-panel {
+        grid-column: 1/-1
+      }
+
+      .event-list {
+        max-height: 360px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 9px
+      }
+
+      .event {
+        margin: 0
+      }
+    }
+
+    @media(max-width:900px) {
+      .app {
+        padding: 9px
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column
+      }
+
+      .grid {
+        grid-template-columns: 1fr
+      }
+
+      .controls {
+        position: static
+      }
+
+      .detail-grid {
+        grid-template-columns: 1fr
+      }
+
+      .metric-row {
+        grid-template-columns: repeat(2, 1fr)
+      }
+
+      .pipeline {
+        grid-template-columns: repeat(3, 1fr)
+      }
+
+      .event-list {
+        grid-template-columns: 1fr
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <path d="M8 42h48M14 38l8-12 10 8 10-17 8 21" stroke="#59d7ff" stroke-width="5" stroke-linecap="round"
+              stroke-linejoin="round" />
+            <circle cx="48" cy="18" r="5" fill="#49e29c" />
+          </svg>
+        </div>
+        <div>
+          <h1>Vehicle Monitor Simulator</h1>
+          <div class="subtitle">Камера 5019 · ROI → YOLO + motion → ByteTrack → LineCounter → SQLite evidence</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="badge"><span class="dot" id="runDot"></span><span id="runState">Працює</span></span>
+        <span class="badge">Симуляція: <strong id="simClock">00:00.0</strong></span>
+        <button class="btn" id="tourBtn">Автодемонстрація</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <aside class="panel controls">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Параметри pipeline</div>
+            <div class="panel-sub">Зміни застосовуються одразу</div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="control-group">
+            <div class="group-title">Детекція</div>
+            <div class="field">
+              <label for="imgsz">imgsz</label>
+              <select id="imgsz">
+                <option value="640">640 — fast</option>
+                <option value="1280" selected>1280 — default</option>
+                <option value="1920">1920 — tiny objects</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="conf">YOLO conf</label>
+              <span class="value" id="confVal">0.05</span>
+            </div>
+            <input id="conf" type="range" min="0.01" max="0.45" value="0.05" step="0.01">
+            <div class="field">
+              <label>Motion branch</label>
+              <label class="switch"><input id="motion" type="checkbox" checked><span></span></label>
+            </div>
+            <div class="field">
+              <label>CLAHE enhance</label>
+              <label class="switch"><input id="enhance" type="checkbox" checked><span></span></label>
+            </div>
+            <div class="field">
+              <label>Fast mode / stride 2</label>
+              <label class="switch"><input id="fast" type="checkbox"><span></span></label>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">LineCounter</div>
+            <div class="field">
+              <label for="direction">Напрямок</label>
+              <select id="direction">
+                <option value="ltr" selected>LTR →</option>
+                <option value="rtl">← RTL</option>
+              </select>
+            </div>
+            <div class="field"><label for="minHits">min_hits</label><span class="value" id="minHitsVal">8</span></div>
+            <input id="minHits" type="range" min="2" max="16" value="8" step="1">
+            <div class="field"><label for="minTravel">min_travel_px</label><span class="value"
+                id="minTravelVal">40</span></div>
+            <input id="minTravel" type="range" min="10" max="120" value="40" step="5">
+            <div class="field"><label for="cooldown">cooldown_s</label><span class="value" id="cooldownVal">6</span>
+            </div>
+            <input id="cooldown" type="range" min="0" max="12" value="6" step="1">
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">Геометрія ROI та counting line</div>
+            <div class="field">
+              <label>Показувати точки треку</label>
+              <label class="switch"><input id="showGeometry" type="checkbox" checked><span></span></label>
+            </div>
+            <div class="field">
+              <label for="focusTrack">Трек для пояснення</label>
+              <select id="focusTrack">
+                <option value="latest">Останній активний</option>
+                <option value="all">Усі активні</option>
+              </select>
+            </div>
+
+            <div class="coord-pair"><label for="roiX">ROI x</label><span class="value" id="roiXVal">175</span></div>
+            <input id="roiX" type="range" min="0" max="1100" value="175" step="1">
+            <div class="coord-pair"><label for="roiY">ROI y</label><span class="value" id="roiYVal">145</span></div>
+            <input id="roiY" type="range" min="0" max="560" value="145" step="1">
+            <div class="coord-pair"><label for="roiW">ROI width</label><span class="value" id="roiWVal">760</span></div>
+            <input id="roiW" type="range" min="80" max="1200" value="760" step="1">
+            <div class="coord-pair"><label for="roiH">ROI height</label><span class="value" id="roiHVal">105</span>
+            </div>
+            <input id="roiH" type="range" min="30" max="400" value="105" step="1">
+
+            <div class="coord-pair"><label for="lineX">Line x</label><span class="value" id="lineXVal">720</span></div>
+            <input id="lineX" type="range" min="0" max="1200" value="720" step="1">
+            <div class="coord-pair"><label for="lineY1">Line top y</label><span class="value" id="lineY1Val">162</span>
+            </div>
+            <input id="lineY1" type="range" min="0" max="590" value="162" step="1">
+            <div class="coord-pair"><label for="lineY2">Line bottom y</label><span class="value"
+                id="lineY2Val">247</span></div>
+            <input id="lineY2" type="range" min="10" max="610" value="247" step="1">
+
+            <button class="btn wide" id="resetGeometry" style="width:100%;margin-top:10px">Повернути геометрію</button>
+            <div class="geom-note">
+              <b style="color:#b89cff">birth</b> — центр box при появі track_id.<br>
+              <b style="color:#ffc45b">previous</b> — попередня оброблена позиція.<br>
+              <b style="color:#59d7ff">current</b> — центр box у поточному кадрі.<br>
+              Пунктир: <b>birth → current</b>. Суцільна лінія:
+              <b>previous → current</b>.<br><br>
+              Перетягуй центр блакитного ROI для переміщення, правий нижній кут —
+              для зміни розміру. Червону лінію та її кінці також можна перетягувати.
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">Умови сцени</div>
+            <div class="field"><label for="luma">Освітлення / luma</label><span class="value" id="lumaVal">150</span>
+            </div>
+            <input id="luma" type="range" min="5" max="220" value="150" step="1">
+            <div class="button-grid" style="margin-top:10px">
+              <button class="btn" data-preset="day">День</button>
+              <button class="btn" data-preset="dusk">Сутінки</button>
+              <button class="btn" data-preset="night">Ніч</button>
+              <button class="btn" data-preset="fog">Туман</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">Сценарії</div>
+            <div class="button-grid">
+              <button class="btn" id="addCar">+ Легковик</button>
+              <button class="btn" id="addTruck">+ Зерновоз</button>
+              <button class="btn" id="addBus">+ Автобус</button>
+              <button class="btn" id="addOwnRoad">+ До нашого</button>
+              <button class="btn wide" id="addConvoy">Колона з 3 зерновозів</button>
+              <button class="btn warn wide" id="shortOcclusion">Коротка оклюзія — ID виживає</button>
+              <button class="btn danger wide" id="longOcclusion">Довга оклюзія — новий ID</button>
+              <button class="btn wide" id="addNoise">Motion-шум від дерев</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <div class="group-title">Що означає imgsz</div>
+            <div class="help" id="imgszHelp">
+              <strong>1280:</strong> збалансований режим. YOLO отримує лише пікселі всередині ROI; транспорт на межі
+              може бути видимий частково.
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main>
+        <section class="panel">
+          <div class="canvas-toolbar">
+            <div class="play-controls">
+              <button class="btn primary" id="playPause">Пауза</button>
+              <button class="btn" id="stepBtn">1 кадр</button>
+              <button class="btn" id="resetBtn">Reset</button>
+            </div>
+            <div class="legend">
+              <span class="yolo"><i></i>YOLO</span>
+              <span class="motion"><i></i>Motion</span>
+              <span class="track"><i></i>ByteTrack</span>
+              <span class="counted"><i></i>COUNTED</span>
+              <span class="point-key birth">birth</span>
+              <span class="point-key previous">previous</span>
+              <span class="point-key current">current</span>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="scene" width="1200" height="610"></canvas>
+          </div>
+          <div class="metric-row">
+            <div class="metric">
+              <div class="k">Об’єкти в кадрі</div>
+              <div class="v" id="mObjects">0</div>
+            </div>
+            <div class="metric">
+              <div class="k">YOLO boxes</div>
+              <div class="v" id="mYolo">0</div>
+            </div>
+            <div class="metric">
+              <div class="k">Motion boxes</div>
+              <div class="v" id="mMotion">0</div>
+            </div>
+            <div class="metric">
+              <div class="k">Активні tracks</div>
+              <div class="v" id="mTracks">0</div>
+            </div>
+            <div class="metric">
+              <div class="k">COUNT</div>
+              <div class="v" id="mCount">0</div>
+            </div>
+          </div>
+          <div class="pipeline" id="pipeline">
+            <div class="pipe" data-stage="decode">1. Decode<br>frame</div>
+            <div class="pipe" data-stage="roi">2. Crop<br>ROI</div>
+            <div class="pipe" data-stage="detect">3. YOLO +<br>motion</div>
+            <div class="pipe" data-stage="track">4. ByteTrack<br>track_id</div>
+            <div class="pipe" data-stage="count">5. LineCounter<br>filters</div>
+            <div class="pipe" data-stage="persist">6. SQLite +<br>evidence</div>
+          </div>
+        </section>
+
+        <div class="detail-grid">
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Стан активних треків</div>
+                <div class="panel-sub">Один track_id може бути порахований лише один раз</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Клас</th>
+                    <th>Hits</th>
+                    <th>Travel</th>
+                    <th>Conf</th>
+                    <th>Рішення</th>
+                  </tr>
+                </thead>
+                <tbody id="trackTable"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Decision trace</div>
+                <div class="panel-sub">Чому подію прийнято або відхилено</div>
+              </div>
+            </div>
+            <div class="audit" id="audit"></div>
+          </section>
+        </div>
+      </main>
+
+      <aside class="panel events-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">SQLite: truck_events</div>
+            <div class="panel-sub">Подія + evidence frame + class metadata</div>
+          </div>
+          <button class="btn" id="clearEvents">Очистити</button>
+        </div>
+        <div class="event-list" id="eventList">
+          <div class="empty">Подій ще немає.<br>Додай транспорт або запусти автодемонстрацію.</div>
+        </div>
+        <div class="footer-note">У реальному застосунку кадр і crop записуються як JPEG, а review_status починається з
+          <b>pending</b>.</div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      const FPS = 12;
+      const DEFAULT_ROI = Object.freeze({ x: 175, y: 145, w: 760, h: 105 });
+      const DEFAULT_LINE = Object.freeze({ x: 720, y1: 162, y2: 247 });
+      const ROI = { ...DEFAULT_ROI };
+      const LINE = { ...DEFAULT_LINE };
+      const TRACK_BUFFER_S = 5.0;
+      const DEDUP_PX = 34;
+      const LARGE_MIN_HITS = 6;
+      const NIGHT_THRESHOLD = 30;
+
+      const $ = id => document.getElementById(id);
+      const config = {
+        imgsz: 1280, conf: .05, motion: true, enhance: true, fast: false,
+        direction: 'ltr', minHits: 8, minTravel: 40, cooldown: 6, luma: 150
+      };
+
+      let running = true;
+      let simTime = 0;
+      let frame = 0;
+      let lastRAF = performance.now();
+      let accumulator = 0;
+      let nextVehicleId = 1;
+      let nextTrackId = 100;
+      let vehicles = [];
+      let tracks = new Map();
+      let events = [];
+      let recentCrossings = [];
+      let auditRows = [];
+      let count = 0;
+      let yoloBoxes = [];
+      let motionBoxes = [];
+      let trackBoxes = [];
+      let darkProbes = 0;
+      let nightMode = false;
+      let pipelineStage = 'decode';
+      let tourTimers = [];
+      let autoSpawnTimer = 0;
+      let selectedTrackMode = 'latest';
+      let showGeometry = true;
+      let geometryDrag = null;
+      let focusOptionsSignature = '';
+
+      const typeSpec = {
+        car: { label: 'car', w: 34, h: 18, base: .18, color: '#65a8ff', large: false },
+        truck: { label: 'truck', w: 66, h: 27, base: .14, color: '#e9b55b', large: true },
+        bus: { label: 'bus', w: 58, h: 28, base: .15, color: '#b69cff', large: true },
+        noise: { label: 'motion', w: 70, h: 20, base: 0, color: '#78825d', large: false }
+      };
+
+      function log(msg, level = 'info') {
+        const stamp = formatTime(simTime);
+        auditRows.unshift({ stamp, msg, level });
+        auditRows = auditRows.slice(0, 22);
+        renderAudit();
+      }
+      function formatTime(t) {
+        const m = Math.floor(t / 60).toString().padStart(2, '0');
+        const s = (t % 60).toFixed(1).padStart(4, '0');
+        return `${m}:${s}`;
+      }
+      function escapeHtml(v) {
+        return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      function spawn(type = 'truck', opts = {}) {
+        const spec = typeSpec[type];
+        const dir = opts.dir ?? (config.direction === 'ltr' ? 1 : -1);
+        const ownRoad = !!opts.ownRoad;
+        const x = opts.x ?? (dir > 0 ? 90 : 1110);
+        const v = opts.v ?? (type === 'truck' ? 66 : type === 'bus' ? 72 : 88);
+        const vehicle = {
+          id: nextVehicleId++, type, spec, x, y: ownRoad ? 205 : 192,
+          dir, v, ownRoad, alive: true, trackId: null,
+          forcedHiddenUntil: 0, occlusionType: null, bornAt: simTime,
+          noisePhase: Math.random() * 10, countedGroundTruth: false,
+          laneOffset: opts.laneOffset || 0
+        };
+        vehicles.push(vehicle);
+        log(`${spec.label} #${vehicle.id} з’явився ${ownRoad ? 'на нижньому з’їзді' : 'на контрольованій дорозі'}.`);
+        return vehicle;
+      }
+
+      function spawnConvoy() {
+        [0, 1.9, 3.8].forEach((d, i) => {
+          const id = setTimeout(() => spawn('truck', { x: 95 - i * 12 }), d * 1000);
+          tourTimers.push(id);
+        });
+      }
+
+      function addNoise() {
+        const v = spawn('noise', { x: 430, v: 20 });
+        v.y = 178;
+        v.lifeUntil = simTime + 7;
+        log('Створено нестабільний motion-only blob: лічильник має його відхилити.', 'warn');
+      }
+
+      function setOcclusion(long = false) {
+        const candidates = vehicles.filter(v => v.type !== 'noise' && !v.ownRoad && v.alive);
+        let v = candidates.find(v => v.x > 400 && v.x < 680) || candidates[0];
+        if (!v) v = spawn('truck', { x: 390 });
+        const dur = long ? 5.4 : 2.3;
+        v.forcedHiddenUntil = simTime + dur;
+        v.occlusionType = long ? 'long' : 'short';
+        if (long) { v.restoreSpeed = v.v; v.v = Math.min(v.v, 22); }
+        log(`${long ? 'Довга' : 'Коротка'} оклюзія для ${v.spec.label} #${v.id}: ${dur.toFixed(1)} с.`, 'warn');
+      }
+
+      function updateVehicle(v, dt) {
+        if (!v.alive) return;
+        if (v.restoreSpeed && simTime >= v.forcedHiddenUntil) { v.v = v.restoreSpeed; v.restoreSpeed = null; }
+        v.x += v.dir * v.v * dt;
+        if (v.ownRoad) {
+          const fork = Math.max(0, (v.x - 570) / 280);
+          v.y = 198 + Math.min(1, fork) * 120 + v.laneOffset;
+        } else if (v.type === 'noise') {
+          v.y = 185 + Math.sin(simTime * 5 + v.noisePhase) * 18;
+          v.x += Math.sin(simTime * 4) * 1.7;
+          if (simTime > v.lifeUntil) v.alive = false;
+        } else {
+          v.y = 190 + Math.sin((v.x + v.id * 20) / 170) * 3 + v.laneOffset;
+        }
+        if (v.x < -120 || v.x > 1320) v.alive = false;
+
+        if (!v.ownRoad && v.type !== 'noise' && !v.countedGroundTruth) {
+          const passed = v.dir > 0 ? v.x > LINE.x : v.x < LINE.x;
+          if (passed) {
+            v.countedGroundTruth = true;
+          }
+        }
+      }
+
+      function apparentBox(v) {
+        const w = v.spec.w * (1 + .05 * Math.sin(simTime * 2 + v.id));
+        const h = v.spec.h;
+        return { x1: v.x - w / 2, y1: v.y - h / 2, x2: v.x + w / 2, y2: v.y + h / 2, w, h };
+      }
+      function clipBoxToROI(box) {
+        const x1 = Math.max(box.x1, ROI.x), y1 = Math.max(box.y1, ROI.y);
+        const x2 = Math.min(box.x2, ROI.x + ROI.w), y2 = Math.min(box.y2, ROI.y + ROI.h);
+        if (x2 <= x1 || y2 <= y1) return null;
+        return { x1, y1, x2, y2, w: x2 - x1, h: y2 - y1 };
+      }
+      function insideROI(box) {
+        return clipBoxToROI(box) !== null;
+      }
+      function deterministicJitter(v) {
+        return .82 + .18 * ((Math.sin(frame * .71 + v.id * 2.19) + 1) / 2);
+      }
+      function detectorConfidence(v, box) {
+        const imgBoost = config.imgsz === 640 ? .72 : config.imgsz === 1280 ? 1 : 1.13;
+        const light = Math.max(.15, Math.min(1, config.luma / 120));
+        const enhance = config.enhance && config.luma < 100 ? 1.18 : 1;
+        const sizeFactor = Math.min(1.15, Math.max(.55, box.w / 40));
+        return Math.min(.92, v.spec.base * imgBoost * light * enhance * sizeFactor * deterministicJitter(v));
+      }
+      function shouldProcessFrame() {
+        return !config.fast || frame % 2 === 0;
+      }
+
+      function getOrCreateTrack(v, box, observedConf, yoloConfirmed) {
+        let tr = v.trackId != null ? tracks.get(v.trackId) : null;
+        if (!tr || tr.expired) {
+          const id = nextTrackId++;
+          tr = {
+            id, vehicleId: v.id, type: v.type, className: yoloConfirmed ? v.spec.label : null,
+            bestConf: yoloConfirmed ? observedConf : 0, birthX: (box.x1 + box.x2) / 2,
+            birthY: (box.y1 + box.y2) / 2,
+            prevX: (box.x1 + box.x2) / 2, prevY: (box.y1 + box.y2) / 2,
+            lastX: (box.x1 + box.x2) / 2, lastY: (box.y1 + box.y2) / 2,
+            lastSeen: simTime, hits: 0, pathX: 0, yValues: [], history: [], maxGap: 0, maxWidth: 0,
+            yoloConfirmed: false, counted: false, invalid: false, expired: false,
+            bornNearLine: Math.abs(((box.x1 + box.x2) / 2) - LINE.x) < DEDUP_PX * 2,
+            decision: 'new track'
+          };
+          tracks.set(id, tr); v.trackId = id;
+          log(`ByteTrack створив track_id=${id} для ${v.spec.label} #${v.id}.`);
+        }
+        const cx = (box.x1 + box.x2) / 2, cy = (box.y1 + box.y2) / 2;
+        const gap = simTime - tr.lastSeen;
+        tr.hits++;
+        tr.prevX = tr.lastX; tr.prevY = tr.lastY;
+        tr.pathX += Math.abs(cx - tr.lastX);
+        tr.maxGap = Math.max(tr.maxGap, gap);
+        tr.lastX = cx; tr.lastY = cy; tr.lastSeen = simTime;
+        tr.history.push({ x: cx, y: cy });
+        if (tr.history.length > 36) tr.history.shift();
+        tr.maxWidth = Math.max(tr.maxWidth, box.w);
+        tr.yValues.push(cy); if (tr.yValues.length > 80) tr.yValues.shift();
+        if (yoloConfirmed) {
+          tr.yoloConfirmed = true;
+          if (observedConf >= tr.bestConf) { tr.bestConf = observedConf; tr.className = v.spec.label; }
+        }
+        if (!tr.className) {
+          tr.className = box.w >= 48 ? 'truck' : 'car';
+        }
+        return tr;
+      }
+
+      function yStd(tr) {
+        if (tr.yValues.length < 2) return 0;
+        const mean = tr.yValues.reduce((a, b) => a + b, 0) / tr.yValues.length;
+        return Math.sqrt(tr.yValues.reduce((a, b) => a + (b - mean) ** 2, 0) / tr.yValues.length);
+      }
+
+      function evaluateCounter(tr, v) {
+        if (tr.counted) { tr.decision = 'already counted'; return; }
+        if (tr.invalid) { tr.decision = 'invalid track'; return; }
+        if (tr.hits < config.minHits) { tr.decision = `wait hits ${tr.hits}/${config.minHits}`; return; }
+        const signedTravel = (tr.lastX - tr.birthX) * (config.direction === 'ltr' ? 1 : -1);
+        if (signedTravel < config.minTravel) { tr.decision = `wait travel ${Math.max(0, Math.round(signedTravel))}/${config.minTravel}`; return; }
+        const crossed = config.direction === 'ltr'
+          ? tr.birthX < LINE.x && tr.lastX >= LINE.x
+          : tr.birthX > LINE.x && tr.lastX <= LINE.x;
+        if (!crossed) { tr.decision = 'tracking before line'; return; }
+        if (tr.lastY < LINE.y1 - DEDUP_PX || tr.lastY > LINE.y2 + DEDUP_PX) {
+          tr.decision = 'crossing outside line segment'; tr.invalid = true;
+          log(`track_id=${tr.id} відхилено: траєкторія поза counting-line.`, 'reject'); return;
+        }
+        if (v.spec.large && tr.hits < LARGE_MIN_HITS) {
+          tr.decision = `large vehicle hits < ${LARGE_MIN_HITS}`; tr.invalid = true;
+          log(`track_id=${tr.id} відхилено: недостатньо observations для truck/bus.`, 'reject'); return;
+        }
+        if (!tr.yoloConfirmed) {
+          const ratio = signedTravel / (tr.pathX || 1);
+          const std = yStd(tr);
+          if (tr.hits < 8 || ratio < .8 || std > 8 || tr.maxGap > 1.5 || tr.maxWidth > 180) {
+            tr.decision = `motion-only unstable`;
+            tr.invalid = true;
+            log(`track_id=${tr.id} motion-only відхилено: hits=${tr.hits}, direction=${ratio.toFixed(2)}, yσ=${std.toFixed(1)}.`, 'reject');
+            return;
+          }
+        }
+        recentCrossings = recentCrossings.filter(c => simTime - c.t <= config.cooldown);
+        const duplicate = tr.bornNearLine && recentCrossings.some(c => Math.abs(c.y - tr.lastY) < DEDUP_PX);
+        if (duplicate) {
+          tr.decision = 'duplicate suppressed'; tr.invalid = true;
+          log(`track_id=${tr.id} приглушено cooldown/dedup як повторно народжений трек.`, 'reject');
+          return;
+        }
+        tr.counted = true; tr.decision = 'COUNTED';
+        recentCrossings.push({ t: simTime, y: tr.lastY });
+        count++;
+        persistEvent(tr, v);
+      }
+
+      function persistEvent(tr, v) {
+        drawScene();
+        const thumb = canvas.toDataURL('image/jpeg', .65);
+        const event = {
+          id: events.length + 1, captured: formatTime(simTime), trackId: tr.id,
+          className: tr.className, confidence: tr.yoloConfirmed ? tr.bestConf : 0,
+          source: 'cam_5019_simulation.mp4', status: 'pending', thumb
+        };
+        events.unshift(event);
+        log(`COUNT #${count}: ${tr.className}, track_id=${tr.id}, conf=${event.confidence.toFixed(2)} → SQLite + evidence.`, 'count');
+        renderEvents();
+        pipelineStage = 'persist';
+      }
+
+      function detectAndTrack() {
+        yoloBoxes = []; motionBoxes = []; trackBoxes = [];
+        if (config.luma < NIGHT_THRESHOLD) {
+          darkProbes++;
+          if (darkProbes >= 5 && !nightMode) {
+            nightMode = true; tracks.clear(); vehicles.forEach(v => v.trackId = null);
+            log(`Night mode: luma ${config.luma} < ${NIGHT_THRESHOLD}. YOLO/motion пропущені, tracker reset.`, 'reject');
+          }
+          pipelineStage = 'roi';
+          return;
+        }
+        if (nightMode) {
+          nightMode = false; darkProbes = 0;
+          log(`Daylight resumed: luma ${config.luma}. Tracker починає з чистого стану.`, 'count');
+        } else darkProbes = 0;
+        if (!shouldProcessFrame()) { pipelineStage = 'decode'; return; }
+
+        pipelineStage = 'detect';
+        for (const v of vehicles) {
+          if (!v.alive) continue;
+          const rawBox = apparentBox(v);
+          const box = clipBoxToROI(rawBox);
+          if (!box) continue;
+          const hidden = simTime < v.forcedHiddenUntil;
+          const conf = detectorConfidence(v, box);
+          const yolo = v.type !== 'noise' && !hidden && conf >= config.conf;
+          const moving = Math.abs(v.v) > 1;
+          const motion = config.motion && moving && !hidden;
+          if (yolo) yoloBoxes.push({ ...box, v, conf });
+          if (motion) motionBoxes.push({ ...box, v, conf: .21 });
+          if (!yolo && !motion) continue;
+
+          const tr = getOrCreateTrack(v, box, conf, yolo);
+          trackBoxes.push({ ...box, v, tr, yolo, motion });
+          evaluateCounter(tr, v);
+        }
+
+        for (const tr of tracks.values()) {
+          if (!tr.expired && simTime - tr.lastSeen > TRACK_BUFFER_S) {
+            tr.expired = true;
+            const v = vehicles.find(x => x.id === tr.vehicleId);
+            if (v && v.trackId === tr.id) v.trackId = null;
+            log(`track_id=${tr.id} expired після ${(simTime - tr.lastSeen).toFixed(1)} с без observations.`, 'warn');
+          }
+        }
+        pipelineStage = trackBoxes.length ? 'track' : 'detect';
+      }
+
+      function update(dt) {
+        simTime += dt;
+        frame++;
+        vehicles.forEach(v => updateVehicle(v, dt));
+        vehicles = vehicles.filter(v => v.alive);
+        detectAndTrack();
+        autoSpawnTimer += dt;
+        if (autoSpawnTimer > 14) {
+          autoSpawnTimer = 0;
+          spawn(Math.random() > .42 ? 'truck' : 'car');
+        }
+        render();
+      }
+
+      function roadPath() {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#596274'; ctx.lineWidth = 64;
+        ctx.beginPath(); ctx.moveTo(0, 200); ctx.bezierCurveTo(350, 190, 720, 190, 1200, 176); ctx.stroke();
+        ctx.strokeStyle = '#6b7381'; ctx.lineWidth = 2; ctx.setLineDash([22, 20]);
+        ctx.beginPath(); ctx.moveTo(0, 200); ctx.bezierCurveTo(350, 190, 720, 190, 1200, 176); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#4a5363'; ctx.lineWidth = 56;
+        ctx.beginPath(); ctx.moveTo(565, 208); ctx.bezierCurveTo(720, 245, 840, 365, 1100, 520); ctx.stroke();
+        ctx.strokeStyle = '#676f7c'; ctx.lineWidth = 2; ctx.setLineDash([18, 18]);
+        ctx.beginPath(); ctx.moveTo(565, 208); ctx.bezierCurveTo(720, 245, 840, 365, 1100, 520); ctx.stroke();
+        ctx.restore();
+      }
+      function drawBackground() {
+        const light = config.luma / 220;
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, `rgb(${Math.round(21 * light)},${Math.round(38 * light)},${Math.round(61 * light)})`);
+        sky.addColorStop(1, `rgb(${Math.round(18 * light)},${Math.round(31 * light)},${Math.round(40 * light)})`);
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = `rgba(55,76,57,${.35 + .35 * light})`;
+        ctx.fillRect(0, 245, W, H - 245);
+        roadPath();
+
+        // warehouse
+        ctx.fillStyle = `rgba(151,157,161,${.4 + .45 * light})`; ctx.fillRect(900, 87, 190, 68);
+        ctx.fillStyle = `rgba(111,118,127,${.5 + .35 * light})`;
+        ctx.beginPath(); ctx.moveTo(885, 88); ctx.lineTo(995, 42); ctx.lineTo(1110, 88); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = `rgba(36,47,57,${.5 + .4 * light})`; ctx.fillRect(946, 113, 43, 42);
+
+        // trees / occlusion area
+        for (let i = 0; i < 10; i++) {
+          const x = 770 + i * 30, y = 135 + (i % 3) * 16;
+          ctx.fillStyle = `rgba(${30 + Math.round(20 * light)},${55 + Math.round(45 * light)},${34 + Math.round(18 * light)},.92)`;
+          ctx.beginPath(); ctx.arc(x, y, 34 + (i % 2) * 9, 0, Math.PI * 2); ctx.fill();
+        }
+
+        // ROI overlay
+        ctx.fillStyle = 'rgba(89,215,255,.055)'; ctx.fillRect(ROI.x, ROI.y, ROI.w, ROI.h);
+        ctx.strokeStyle = 'rgba(89,215,255,.72)'; ctx.lineWidth = 2; ctx.setLineDash([8, 7]); ctx.strokeRect(ROI.x, ROI.y, ROI.w, ROI.h); ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(8,15,28,.86)'; ctx.fillRect(ROI.x, ROI.y - 24, 120, 21);
+        ctx.fillStyle = '#59d7ff'; ctx.font = '700 12px system-ui'; ctx.fillText(`ROI x=${ROI.x} y=${ROI.y} w=${ROI.w} h=${ROI.h}`, ROI.x + 9, ROI.y - 9);
+        if (showGeometry) {
+          const mx = ROI.x + ROI.w / 2, my = ROI.y + ROI.h / 2;
+          ctx.fillStyle = '#59d7ff'; ctx.fillRect(mx - 6, my - 6, 12, 12);
+          ctx.fillStyle = '#0b1020'; ctx.fillRect(ROI.x + ROI.w - 7, ROI.y + ROI.h - 7, 14, 14);
+          ctx.strokeStyle = '#59d7ff'; ctx.lineWidth = 2; ctx.strokeRect(ROI.x + ROI.w - 7, ROI.y + ROI.h - 7, 14, 14);
+        }
+
+        // counting line
+        ctx.strokeStyle = '#ff6577'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(LINE.x, LINE.y1); ctx.lineTo(LINE.x, LINE.y2); ctx.stroke();
+        ctx.fillStyle = '#ff6577'; ctx.beginPath();
+        if (config.direction === 'ltr') {
+          ctx.moveTo(LINE.x + 28, LINE.y1 - 13); ctx.lineTo(LINE.x + 47, LINE.y1 - 13); ctx.lineTo(LINE.x + 47, LINE.y1 - 23); ctx.lineTo(LINE.x + 66, LINE.y1); ctx.lineTo(LINE.x + 47, LINE.y1 + 23); ctx.lineTo(LINE.x + 47, LINE.y1 + 13); ctx.lineTo(LINE.x + 28, LINE.y1 + 13);
+        } else {
+          ctx.moveTo(LINE.x - 28, LINE.y1 - 13); ctx.lineTo(LINE.x - 47, LINE.y1 - 13); ctx.lineTo(LINE.x - 47, LINE.y1 - 23); ctx.lineTo(LINE.x - 66, LINE.y1); ctx.lineTo(LINE.x - 47, LINE.y1 + 23); ctx.lineTo(LINE.x - 47, LINE.y1 + 13); ctx.lineTo(LINE.x - 28, LINE.y1 + 13);
+        }
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(10,14,24,.85)'; ctx.fillRect(LINE.x - 54, LINE.y2 + 8, 108, 20);
+        ctx.fillStyle = '#ff8b99'; ctx.font = '700 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText(`COUNTING LINE x=${LINE.x}`, LINE.x, LINE.y2 + 22); ctx.textAlign = 'left';
+        if (showGeometry) {
+          ctx.fillStyle = '#ff6577';
+          ctx.beginPath(); ctx.arc(LINE.x, LINE.y1, 7, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(LINE.x, LINE.y2, 7, 0, Math.PI * 2); ctx.fill();
+        }
+
+        if (nightMode) {
+          ctx.fillStyle = 'rgba(2,4,10,.58)'; ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#ffc45b'; ctx.font = '800 26px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText('NIGHT MODE — лише decode + luma probe', W / 2, 70); ctx.textAlign = 'left';
+        }
+      }
+      function drawVehicle(v) {
+        const b = apparentBox(v), spec = v.spec;
+        ctx.save();
+        ctx.translate(v.x, v.y);
+        if (v.dir < 0) ctx.scale(-1, 1);
+        ctx.fillStyle = spec.color;
+        if (v.type === 'truck') {
+          ctx.fillRect(-b.w / 2, -b.h / 2, b.w * .7, b.h);
+          ctx.fillStyle = '#d6dce6'; ctx.fillRect(b.w * .2, -b.h / 2 + 4, b.w * .25, b.h - 4);
+        } else if (v.type === 'bus') {
+          ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+          ctx.fillStyle = '#23334a'; for (let x = -b.w / 2 + 7; x < b.w / 2 - 7; x += 11)ctx.fillRect(x, -b.h / 2 + 5, 7, 7);
+        } else if (v.type === 'noise') {
+          ctx.fillStyle = 'rgba(167,180,96,.35)'; ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h);
+        } else {
+          ctx.beginPath(); ctx.roundRect(-b.w / 2, -b.h / 2, b.w, b.h, 6); ctx.fill();
+          ctx.fillStyle = '#263750'; ctx.fillRect(-5, -b.h / 2 + 3, 13, 7);
+        }
+        if (v.type !== 'noise') {
+          ctx.fillStyle = '#0b101b'; ctx.beginPath(); ctx.arc(-b.w * .27, b.h / 2, 4.5, 0, Math.PI * 2); ctx.arc(b.w * .27, b.h / 2, 4.5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+      function strokeBox(b, color, width = 2, dash = []) {
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.strokeRect(b.x1, b.y1, b.w, b.h); ctx.setLineDash([]);
+      }
+      function geometryTracks() {
+        const active = [...tracks.values()].filter(t => !t.expired);
+        if (!active.length) return [];
+        if (selectedTrackMode === 'all') return active;
+        if (selectedTrackMode === 'latest') return [active.reduce((a, b) => a.id > b.id ? a : b)];
+        const id = Number(selectedTrackMode);
+        const found = tracks.get(id);
+        return found && !found.expired ? [found] : [];
+      }
+      function drawPoint(x, y, color, label) {
+        ctx.fillStyle = 'rgba(6,11,20,.88)';
+        ctx.fillRect(x + 8, y - 19, 88, 18);
+        ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#07101d'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = color; ctx.font = '750 11px system-ui'; ctx.fillText(label, x + 12, y - 6);
+      }
+      function drawTrackGeometry() {
+        if (!showGeometry) return;
+        for (const tr of geometryTracks()) {
+          if (tr.history.length > 1) {
+            ctx.strokeStyle = 'rgba(89,215,255,.28)'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
+            ctx.beginPath(); ctx.moveTo(tr.history[0].x, tr.history[0].y);
+            for (const p of tr.history.slice(1)) ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }
+          // Current implementation's long chord: birth -> current_center.
+          ctx.strokeStyle = 'rgba(184,156,255,.86)'; ctx.lineWidth = 2; ctx.setLineDash([9, 6]);
+          ctx.beginPath(); ctx.moveTo(tr.birthX, tr.birthY); ctx.lineTo(tr.lastX, tr.lastY); ctx.stroke();
+          // Local movement between consecutive processed observations.
+          ctx.strokeStyle = 'rgba(255,196,91,.95)'; ctx.lineWidth = 3; ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(tr.prevX, tr.prevY); ctx.lineTo(tr.lastX, tr.lastY); ctx.stroke();
+
+          drawPoint(tr.birthX, tr.birthY, '#b89cff', `birth #${tr.id}`);
+          drawPoint(tr.prevX, tr.prevY, '#ffc45b', 'previous');
+          drawPoint(tr.lastX, tr.lastY, '#59d7ff', 'current');
+        }
+      }
+      function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+      function canvasPoint(evt) {
+        const r = canvas.getBoundingClientRect();
+        return { x: (evt.clientX - r.left) * W / r.width, y: (evt.clientY - r.top) * H / r.height };
+      }
+      function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+      function geometryHit(p) {
+        const roiCenter = { x: ROI.x + ROI.w / 2, y: ROI.y + ROI.h / 2 };
+        const roiResize = { x: ROI.x + ROI.w, y: ROI.y + ROI.h };
+        if (dist(p, roiResize) < 18) return 'roi-resize';
+        if (dist(p, roiCenter) < 18) return 'roi-move';
+        if (dist(p, { x: LINE.x, y: LINE.y1 }) < 15) return 'line-y1';
+        if (dist(p, { x: LINE.x, y: LINE.y2 }) < 15) return 'line-y2';
+        if (Math.abs(p.x - LINE.x) < 11 && p.y >= LINE.y1 && p.y <= LINE.y2) return 'line-move';
+        return null;
+      }
+      function syncGeometryControls() {
+        const values = { roiX: ROI.x, roiY: ROI.y, roiW: ROI.w, roiH: ROI.h, lineX: LINE.x, lineY1: LINE.y1, lineY2: LINE.y2 };
+        for (const [id, val] of Object.entries(values)) {
+          $(id).value = Math.round(val); $(id + 'Val').textContent = Math.round(val);
+        }
+      }
+      function updateFocusOptions() {
+        const select = $('focusTrack');
+        const keep = selectedTrackMode;
+        const active = [...tracks.values()].filter(t => !t.expired).sort((a, b) => b.id - a.id);
+        const signature = active.map(t => `${t.id}:${t.className || 'unknown'}`).join('|');
+        if (signature === focusOptionsSignature) return;
+        focusOptionsSignature = signature;
+        select.innerHTML = '<option value="latest">Останній активний</option><option value="all">Усі активні</option>' +
+          active.map(t => `<option value="${t.id}">track #${t.id} · ${escapeHtml(t.className || 'unknown')}</option>`).join('');
+        select.value = [...select.options].some(o => o.value === keep) ? keep : 'latest';
+        selectedTrackMode = select.value;
+      }
+
+      function drawScene() {
+        drawBackground();
+        vehicles.forEach(drawVehicle);
+
+        for (const b of motionBoxes) strokeBox(b, '#ffc45b', 2, [6, 4]);
+        for (const b of yoloBoxes) strokeBox(b, '#49e29c', 2);
+
+        for (const b of trackBoxes) {
+          const color = b.tr.counted ? '#ff6577' : '#59d7ff';
+          strokeBox(b, color, b.tr.counted ? 4 : 2);
+          ctx.fillStyle = 'rgba(6,12,22,.9)';
+          ctx.fillRect(b.x1, b.y1 - 21, Math.max(102, ctx.measureText(String(b.tr.id)).width + 80), 18);
+          ctx.fillStyle = color; ctx.font = '700 11px system-ui';
+          ctx.fillText(`#${b.tr.id} ${b.tr.className} ${b.tr.bestConf.toFixed(2)}`, b.x1 + 5, b.y1 - 8);
+        }
+
+        drawTrackGeometry();
+
+        ctx.fillStyle = 'rgba(7,12,22,.82)'; ctx.fillRect(12, 12, 238, 79);
+        ctx.fillStyle = '#eaf0ff'; ctx.font = '750 13px system-ui';
+        ctx.fillText(`imgsz=${config.imgsz}  conf=${config.conf.toFixed(2)}`, 24, 35);
+        ctx.fillStyle = '#92a0bb'; ctx.font = '12px system-ui';
+        ctx.fillText(`luma=${config.luma}  motion=${config.motion ? 'ON' : 'OFF'}`, 24, 56);
+        ctx.fillText(`frame=${frame}  ${config.fast ? 'stride=2' : 'stride=1'}`, 24, 77);
+
+        if (config.luma < 100 && !nightMode) {
+          ctx.fillStyle = 'rgba(70,74,100,.16)'; ctx.fillRect(0, 0, W, H);
+        }
+      }
+      function renderTrackTable() {
+        const rows = [...tracks.values()].filter(t => !t.expired).sort((a, b) => a.id - b.id);
+        const tbody = $('trackTable');
+        if (!rows.length) { tbody.innerHTML = '<tr><td colspan="6" style="color:#7888a5;text-align:center;padding:24px">Немає активних треків</td></tr>'; return; }
+        tbody.innerHTML = rows.map(tr => {
+          let cls = 'track';
+          if (tr.counted) cls = 'count'; else if (tr.invalid) cls = 'reject'; else if (tr.decision.startsWith('wait')) cls = 'wait';
+          return `<tr>
+      <td>#${tr.id}</td>
+      <td>${escapeHtml(tr.className || 'unknown')}${tr.yoloConfirmed ? '' : '*'}</td>
+      <td>${tr.hits}</td>
+      <td>${Math.round((tr.lastX - tr.birthX) * (config.direction === 'ltr' ? 1 : -1))} px</td>
+      <td>${tr.bestConf.toFixed(2)}</td>
+      <td><span class="status ${cls}">${escapeHtml(tr.decision)}</span></td>
+    </tr>`;
+        }).join('');
+      }
+      function renderEvents() {
+        const box = $('eventList');
+        if (!events.length) { box.innerHTML = '<div class="empty">Подій ще немає.<br>Додай транспорт або запусти автодемонстрацію.</div>'; return; }
+        box.innerHTML = events.map(e => `<article class="event">
+    <img src="${e.thumb}" alt="Evidence frame">
+    <div>
+      <div class="event-title">#${e.id} · ${escapeHtml(e.className)} · track ${e.trackId}</div>
+      <div class="event-meta">
+        captured_at: ${e.captured}<br>
+        confidence: ${e.confidence.toFixed(3)}<br>
+        review_status: ${e.status}
+      </div>
+    </div>
+  </article>`).join('');
+      }
+      function renderAudit() {
+        $('audit').innerHTML = auditRows.length ? auditRows.map(r => `<div class="audit-row"><time>${r.stamp}</time>${escapeHtml(r.msg)}</div>`).join('') : '<div class="empty">Рішення з’являться під час симуляції.</div>';
+      }
+      function renderPipeline() {
+        document.querySelectorAll('.pipe').forEach(el => {
+          el.className = 'pipe';
+          const stage = el.dataset.stage;
+          if (nightMode && ['detect', 'track', 'count', 'persist'].includes(stage)) el.classList.add('skip');
+          else if (stage === pipelineStage) el.classList.add('active');
+          else {
+            const order = ['decode', 'roi', 'detect', 'track', 'count', 'persist'];
+            if (order.indexOf(stage) < order.indexOf(pipelineStage)) el.classList.add('ok');
+          }
+        });
+      }
+      function render() {
+        drawScene();
+        $('mObjects').textContent = vehicles.filter(v => insideROI(apparentBox(v))).length;
+        $('mYolo').textContent = yoloBoxes.length;
+        $('mMotion').textContent = motionBoxes.length;
+        $('mTracks').textContent = [...tracks.values()].filter(t => !t.expired).length;
+        $('mCount').textContent = count;
+        $('simClock').textContent = formatTime(simTime);
+        $('runState').textContent = running ? 'Працює' : 'Пауза';
+        $('runDot').style.background = running ? 'var(--green)' : 'var(--amber)';
+        renderTrackTable();
+        updateFocusOptions();
+        renderPipeline();
+      }
+
+      function loop(now) {
+        const realDt = Math.min(.05, (now - lastRAF) / 1000); lastRAF = now;
+        if (running) {
+          accumulator += realDt;
+          const step = 1 / FPS;
+          while (accumulator >= step) { update(step); accumulator -= step; }
+        } else render();
+        requestAnimationFrame(loop);
+      }
+
+      function bindRange(id, key, formatter = v => v) {
+        const el = $(id), out = $(id + 'Val');
+        const apply = () => { config[key] = Number(el.value); out.textContent = formatter(config[key]); updateHelp(); };
+        el.addEventListener('input', apply); apply();
+      }
+      bindRange('conf', 'conf', v => v.toFixed(2));
+      bindRange('minHits', 'minHits');
+      bindRange('minTravel', 'minTravel');
+      bindRange('cooldown', 'cooldown');
+      bindRange('luma', 'luma');
+
+      $('imgsz').addEventListener('change', e => { config.imgsz = Number(e.target.value); updateHelp(); log(`imgsz змінено на ${config.imgsz}.`); });
+      $('direction').addEventListener('change', e => { config.direction = e.target.value; log(`Напрямок підрахунку: ${config.direction}.`); });
+      ['motion', 'enhance', 'fast'].forEach(id => $(id).addEventListener('change', e => {
+        config[id] = e.target.checked;
+        if (id === 'fast' && config.fast) { config.imgsz = 640; $('imgsz').value = '640'; }
+        log(`${id}: ${config[id] ? 'ON' : 'OFF'}.`); updateHelp();
+      }));
+      function bindGeometryRange(id, apply) {
+        const el = $(id);
+        el.addEventListener('input', () => {
+          apply(Number(el.value));
+          syncGeometryControls();
+          render();
+        });
+      }
+      bindGeometryRange('roiX', v => ROI.x = clamp(v, 0, W - ROI.w));
+      bindGeometryRange('roiY', v => ROI.y = clamp(v, 0, H - ROI.h));
+      bindGeometryRange('roiW', v => ROI.w = clamp(v, 80, W - ROI.x));
+      bindGeometryRange('roiH', v => ROI.h = clamp(v, 30, H - ROI.y));
+      bindGeometryRange('lineX', v => LINE.x = clamp(v, 0, W));
+      bindGeometryRange('lineY1', v => LINE.y1 = clamp(v, 0, LINE.y2 - 10));
+      bindGeometryRange('lineY2', v => LINE.y2 = clamp(v, LINE.y1 + 10, H));
+      $('showGeometry').addEventListener('change', e => { showGeometry = e.target.checked; render(); });
+      $('focusTrack').addEventListener('change', e => { selectedTrackMode = e.target.value; render(); });
+      $('resetGeometry').addEventListener('click', () => {
+        Object.assign(ROI, DEFAULT_ROI); Object.assign(LINE, DEFAULT_LINE);
+        syncGeometryControls(); log('Геометрію ROI та counting line повернуто до початкової.'); render();
+      });
+
+      canvas.addEventListener('pointerdown', evt => {
+        if (!showGeometry) return;
+        const p = canvasPoint(evt), mode = geometryHit(p);
+        if (!mode) return;
+        geometryDrag = {
+          mode, start: p, roi: { ...ROI }, line: { ...LINE }
+        };
+        canvas.setPointerCapture(evt.pointerId);
+        evt.preventDefault();
+      });
+      canvas.addEventListener('pointermove', evt => {
+        const p = canvasPoint(evt);
+        if (!geometryDrag) {
+          canvas.style.cursor = geometryHit(p) ? 'grab' : 'default';
+          return;
+        }
+        const dx = p.x - geometryDrag.start.x, dy = p.y - geometryDrag.start.y;
+        const g = geometryDrag;
+        if (g.mode === 'roi-move') {
+          ROI.x = clamp(g.roi.x + dx, 0, W - ROI.w);
+          ROI.y = clamp(g.roi.y + dy, 0, H - ROI.h);
+        } else if (g.mode === 'roi-resize') {
+          ROI.w = clamp(g.roi.w + dx, 80, W - ROI.x);
+          ROI.h = clamp(g.roi.h + dy, 30, H - ROI.y);
+        } else if (g.mode === 'line-move') {
+          LINE.x = clamp(g.line.x + dx, 0, W);
+        } else if (g.mode === 'line-y1') {
+          LINE.y1 = clamp(g.line.y1 + dy, 0, LINE.y2 - 10);
+        } else if (g.mode === 'line-y2') {
+          LINE.y2 = clamp(g.line.y2 + dy, LINE.y1 + 10, H);
+        }
+        syncGeometryControls(); render();
+      });
+      function endGeometryDrag(evt) {
+        if (!geometryDrag) return;
+        geometryDrag = null;
+        canvas.style.cursor = 'default';
+        try { canvas.releasePointerCapture(evt.pointerId); } catch (_) { }
+      }
+      canvas.addEventListener('pointerup', endGeometryDrag);
+      canvas.addEventListener('pointercancel', endGeometryDrag);
+
+      function updateHelp() {
+        const copy = {
+          640: '<strong>640:</strong> швидше й менше VRAM. Малий транспорт має нижчий confidence і частіше тримається лише на motion.',
+          1280: '<strong>1280:</strong> збалансований режим. ROI масштабується для inference, але нові деталі не створюються.',
+          1920: '<strong>1920:</strong> маленькі контури частіше проходять conf-поріг. Повільніше, більше VRAM, приріст уже нелінійний.'
+        };
+        $('imgszHelp').innerHTML = copy[config.imgsz];
+      }
+      document.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
+        const p = btn.dataset.preset;
+        config.luma = { day: 170, dusk: 58, night: 16, fog: 82 }[p];
+        $('luma').value = config.luma; $('lumaVal').textContent = config.luma;
+        if (p === 'fog') config.enhance = false;
+        $('enhance').checked = config.enhance;
+        log(`Сцена: ${p}, luma=${config.luma}.`);
+      }));
+      $('addCar').onclick = () => spawn('car');
+      $('addTruck').onclick = () => spawn('truck');
+      $('addBus').onclick = () => spawn('bus');
+      $('addOwnRoad').onclick = () => spawn('truck', { ownRoad: true });
+      $('addConvoy').onclick = spawnConvoy;
+      $('addNoise').onclick = addNoise;
+      $('shortOcclusion').onclick = () => setOcclusion(false);
+      $('longOcclusion').onclick = () => setOcclusion(true);
+      $('playPause').onclick = () => {
+        running = !running; $('playPause').textContent = running ? 'Пауза' : 'Продовжити';
+      };
+      $('stepBtn').onclick = () => { if (running) { running = false; $('playPause').textContent = 'Продовжити'; } update(1 / FPS); };
+      $('resetBtn').onclick = reset;
+      $('clearEvents').onclick = () => { events = []; count = 0; renderEvents(); log('Таблицю подій очищено.'); };
+      $('tourBtn').onclick = startTour;
+
+      function clearTimers() { tourTimers.forEach(clearTimeout); tourTimers = []; }
+      function reset() {
+        clearTimers();
+        simTime = 0; frame = 0; vehicles = []; tracks.clear(); events = []; recentCrossings = [];
+        auditRows = []; count = 0; yoloBoxes = []; motionBoxes = []; trackBoxes = []; darkProbes = 0; nightMode = false;
+        focusOptionsSignature = '';
+        running = true; $('playPause').textContent = 'Пауза';
+        syncGeometryControls();
+        spawn('car', { x: 160 });
+        spawn('truck', { x: 25 });
+        log('Симуляцію скинуто. У кадрі легковик і зерновоз.');
+        renderEvents(); render();
+      }
+      function startTour() {
+        reset();
+        log('Автодемонстрація: нормальний count → own road → dusk → motion-only → occlusion → night.');
+        const schedule = (s, fn) => { const id = setTimeout(fn, s * 1000); tourTimers.push(id); };
+        schedule(4, () => spawn('truck'));
+        schedule(8, () => spawn('truck', { ownRoad: true }));
+        schedule(11, () => { config.luma = 55; $('luma').value = 55; $('lumaVal').textContent = 55; log('Сутінки: YOLO слабшає, motion підтримує tracks.', 'warn'); });
+        schedule(13, () => spawn('truck'));
+        schedule(17, () => setOcclusion(false));
+        schedule(22, () => spawnConvoy());
+        schedule(29, () => addNoise());
+        schedule(34, () => { config.luma = 16; $('luma').value = 16; $('lumaVal').textContent = 16; log('Настає ніч: після 5 probes pipeline пропустить inference.', 'warn'); });
+        schedule(40, () => { config.luma = 160; $('luma').value = 160; $('lumaVal').textContent = 160; log('Світанок: tracker reset і processing resumed.'); spawn('truck'); });
+      }
+
+      reset();
+      requestAnimationFrame(loop);
+
+      window.addEventListener('keydown', e => {
+        if (e.code === 'Space') { e.preventDefault(); $('playPause').click(); }
+        if (e.key.toLowerCase() === 't') spawn('truck');
+        if (e.key.toLowerCase() === 'c') spawn('car');
+      });
+    })();
+  </script>
+</body>
+
+</html>

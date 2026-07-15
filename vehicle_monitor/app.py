@@ -43,6 +43,19 @@ def resolve_tracker(name: str) -> str:
     return str(bundled) if bundled.is_file() else name
 
 
+def setup_logging(cfg: Settings, prefix: str = "") -> None:
+    """Console logging, plus an optional append-mode file handler."""
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if cfg.log_file:
+        cfg.log_file.parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(cfg.log_file, mode="a"))
+    logging.basicConfig(
+        level=cfg.log_level.upper(), force=True,
+        format=f"%(asctime)s %(levelname)s {prefix}%(name)s: %(message)s",
+        handlers=handlers,
+    )
+
+
 def limit_cpu_threads(n: int) -> None:
     """Cap CPU parallelism so several instances don't peg every core.
 
@@ -152,7 +165,14 @@ def run(cfg: Settings) -> int:
 
     hybrid = HybridTracker(cfg, resolve_tracker(cfg.tracker), device, sx=w / REF_SIZE[0])
     counter = LineCounter(cfg.line, cfg.direction, cfg.min_hits,
-                          cfg.min_travel_px, cfg.cooldown_s, cfg.dedup_px)
+                          cfg.min_travel_px, cfg.cooldown_s, cfg.dedup_px,
+                          cfg.motion_only_min_hits,
+                          cfg.motion_only_min_direction_ratio,
+                          cfg.motion_only_max_y_std_px,
+                          cfg.motion_only_max_gap_s,
+                          cfg.motion_only_max_width_px,
+                          cfg.max_track_width_px,
+                          cfg.large_vehicle_min_hits)
     rx, ry, rw, rh = cfg.roi
     offset = torch.tensor([rx, ry, rx, ry], dtype=torch.float32)
     source_stem = Path(cfg.source).stem if not streaming else "stream"
@@ -214,7 +234,15 @@ def run(cfg: Settings) -> int:
                           tr.track_id, tr.class_name, tr.confidence))
 
             crossing = counter.update(
-                tr.track_id, ((x1 + x2) / 2, (y1 + y2) / 2), video_ts)
+                tr.track_id,
+                ((x1 + x2) / 2, (y1 + y2) / 2),
+                video_ts,
+                box_width=x2 - x1,
+                # Below 0.10, YOLO is useful class evidence but not sufficient
+                # to bypass the stricter motion-trajectory quality gate.
+                yolo_confirmed=tr.confidence >= max(cfg.conf, 0.10),
+                large_vehicle=tr.class_name in {"truck", "bus"},
+            )
             if crossing is None:
                 continue
             total += 1
@@ -279,10 +307,8 @@ def run(cfg: Settings) -> int:
 
 def main() -> None:
     cfg = Settings()
-    logging.basicConfig(
-        level=cfg.log_level.upper(),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    setup_logging(cfg)
+    log.debug("vehicle_monitor starting: %s", cfg.model_dump_json(indent=2, ensure_ascii=False))
     if not is_stream(cfg.source):
         run(cfg)
         return

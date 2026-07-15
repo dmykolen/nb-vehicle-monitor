@@ -6,6 +6,24 @@ ffmpeg -ss 00:26:45 -i cam_output_015.mp4 -t 00:00:15 -c copy validations/truck5
 ffmpeg -ss 00:06:08 -i cam_output_015.mp4 -t 00:00:11 -c copy validations/.mp4
 
 
+ffmpeg -ss 00:24:00 -i video_20260701/cam_5019_20260701_073603__20260701_084804.mp4 -t 00:00:50 -c copy validations/073603__20260701_084804.mp4
+ffmpeg -ss 00:12:40 -i video_20260701/cam_5019_20260701_073603__20260701_084804.mp4 -t 00:05:50 -c copy validations/073603__20260701_084804_3.mp4
+ffmpeg -ss 01:07:49 -i video_20260701/cam_5019_20260701_144809__20260701_160010.mp4 -t 00:00:15 -c copy validations/144809__20260701_160010.mp4
+ffmpeg -ss 00:42:40 -i video_20260701/cam_5019_20260701_122407__20260701_133608.mp4 -t 00:00:22 -c copy video_test/122407__20260701_133608.mp4
+
+
+
+# 1 truck + 2 cars
+ffmpeg -ss 00:53:02 -i cam_5019_20260701_040000__20260701_160000.mp4 -t 00:00:10 -c copy video_test/short_from_long_2.mp4
+# 1 truck + 1 car/bus
+ffmpeg -ss 10:53:45 -i cam_5019_20260701_040000__20260701_160000.mp4 -t 00:00:13 -c copy video_test/short_from_long_4.mp4
+# 1 truck + 1 car
+ffmpeg -ss 10:58:55 -i cam_5019_20260701_040000__20260701_160000.mp4 -t 00:00:17 -c copy video_test/short_from_long_5.mp4
+# TO our elevator - 1 truck (DO NOT count)
+video_test/144809__20260701_160010.mp4
+# TO our elevator - 1 truck (DO NOT count)
+video_test/122407__20260701_133608.mp4
+
 
 for i in $(ls validations); do echo "====> Running vehicle-monitor on $i"; uv run vehicle-monitor --source /home/dima/python-proj/Nibulon/vehicle_monitor_app_2/validations/$i --evidence-dir /home/dima/python-proj/Nibulon/vehicle_monitor_app_2/validations_evidance --save-video /home/dima/python-proj/Nibulon/vehicle_monitor_app_2/validations_annotated/$i; done
 

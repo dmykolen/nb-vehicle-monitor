@@ -74,7 +74,38 @@ class Settings(BaseSettings):
         "static, so motion catches trucks YOLO cannot see (dusk, blur)",
     )
     motion_min_area: int = Field(100, description="Min moving-blob area (px^2) in the ROI band")
+    motion_only_min_hits: int = Field(
+        0,
+        description="Extra observations required before counting a track never confirmed "
+        "by YOLO; 0 disables the extra motion-only quality gate",
+    )
+    motion_only_min_direction_ratio: float = Field(
+        0.8,
+        description="Minimum net/total horizontal travel for a motion-only track",
+    )
+    motion_only_max_y_std_px: float = Field(
+        3.0,
+        description="Maximum vertical center standard deviation for a motion-only track",
+    )
+    motion_only_max_gap_s: float = Field(
+        1.5,
+        description="Maximum observation gap allowed for a motion-only track",
+    )
+    motion_only_max_width_px: int = Field(
+        70,
+        description="Maximum tracked-box width for a motion-only event",
+    )
     enhance: bool = Field(True, description="CLAHE contrast boost of the band before YOLO")
+    auto_hires: bool = Field(
+        True,
+        description="On the 1920x1080 main-stream, auto-tune the detection profile "
+        "(recalibrated ROI/line, native imgsz, no CLAHE). Off = keep configured params",
+    )
+    fast: bool = Field(
+        False,
+        description="Trade accuracy for ~2x speed on hi-res long videos: smaller imgsz "
+        "and skip every other frame. May miss briefly-visible vehicles",
+    )
     tracker: str = Field(
         "bytetrack_grain.yaml",
         description="Ultralytics tracker config; bundled file or your own path",
@@ -92,6 +123,14 @@ class Settings(BaseSettings):
     min_hits: int = Field(8, description="Track must be seen on this many processed frames")
     min_travel_px: int = Field(40, description="Net movement along direction before counting")
     min_box_area: int = Field(80, description="Ignore boxes smaller than this (px^2), noise guard")
+    max_track_width_px: int = Field(
+        0,
+        description="Reject tracks whose observed box becomes wider than this; 0 disables",
+    )
+    large_vehicle_min_hits: int = Field(
+        0,
+        description="Observations required before a truck/bus may cross; 0 uses min_hits",
+    )
     cooldown_s: float = Field(
         6.0, description="Suppress line-born re-identified tracks re-counting for this long"
     )
@@ -104,6 +143,9 @@ class Settings(BaseSettings):
     # --- output ----------------------------------------------------------
     show: bool = Field(False, description="Show live annotated window (needs display)")
     web_port: int = Field(8077, description="Port for the review web UI (vehicle-monitor-review)")
+    log_file: Path | None = Field(
+        None, description="Also append logs to this file (batch writes one per video)"
+    )
     save_video: Path | None = Field(
         None, description="Write annotated video here for visual validation"
     )
@@ -115,17 +157,49 @@ class Settings(BaseSettings):
         return "0" if torch.cuda.is_available() else "cpu"
 
     def scaled_to(self, w: int, h: int) -> "Settings":
-        """Copy with pixel coords/thresholds scaled from REF_SIZE to w x h."""
+        """Copy with pixel coords/thresholds scaled from REF_SIZE to w x h.
+
+        On the high-res main-stream (``auto_hires``), use its independently
+        calibrated ROI, line, inference size, and motion-quality thresholds.
+        """
         if (w, h) == REF_SIZE:
             return self
         sx, sy = w / REF_SIZE[0], h / REF_SIZE[1]
         rx, ry, rw, rh = self.roi
         x1, y1, x2, y2 = self.line
-        return self.model_copy(update={
+        update = {
             "roi": (round(rx * sx), round(ry * sy), round(rw * sx), round(rh * sy)),
             "line": (round(x1 * sx), round(y1 * sy), round(x2 * sx), round(y2 * sy)),
             "min_travel_px": round(self.min_travel_px * sx),
             "dedup_px": round(self.dedup_px * sx),
             "min_box_area": round(self.min_box_area * sx * sy),
+            "max_track_width_px": round(self.max_track_width_px * sx),
             "motion_min_area": round(self.motion_min_area * sx * sy),
-        })
+            "motion_only_max_y_std_px": self.motion_only_max_y_std_px * sy,
+            "motion_only_max_width_px": round(self.motion_only_max_width_px * sx),
+        }
+        if self.auto_hires and sx >= 1.8:
+            # The 16:9 main-stream is a different framing, not a uniform squish
+            # of the 5:4 substream: past x~780 the far road is hidden behind
+            # foreground trees, so linear scaling is not geometrically valid.
+            # ROI/line are calibrated directly on the 1080p view.
+            # At 8 fps, useful truck detections are often only 0.05-0.30 confident.
+            # Motion preserves those sparse tracks, but wind-blown vegetation can
+            # also form blobs.  Motion-only tracks therefore get a stricter
+            # temporal quality gate in the counter; YOLO-confirmed tracks do not.
+            update |= {
+                "enhance": False, "imgsz": max(self.imgsz, 1280),
+                # "roi": (330, 178, 490, 74), "line": (700, 190, 700, 250),
+                # "roi": (330, 178, 490, 74), "line": (600, 184, 600, 250),
+                "roi": (330, 168, 490, 74), "line": (650, 190, 650, 250),
+                "min_hits": 4, "min_travel_px": 40, "motion_min_area": 1500,
+                "dedup_px": 20,
+                "motion_only_min_hits": 8,
+                "motion_only_max_y_std_px": 8.0,
+                "motion_only_max_width_px": 180,
+                "max_track_width_px": 180,
+                "large_vehicle_min_hits": 6,
+            }
+            if self.fast:  # ~2x faster, may miss briefly-visible vehicles
+                update |= {"imgsz": 640, "vid_stride": max(self.vid_stride, 2)}
+        return self.model_copy(update=update)
