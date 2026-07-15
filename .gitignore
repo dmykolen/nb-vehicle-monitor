@@ -29,3 +29,5 @@ failed_data
 tmp/
 .jez/
 try.ipynb
+.sync-logs/
+.sync-data.lock

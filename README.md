@@ -13,6 +13,25 @@ cp .env.example .env            # відредагуйте під себе
 uv run vehicle-monitor          # або: uv run python main.py
 ```
 
+## Синхронізація даних на сервер
+
+[`upload_rsync.sh`](upload_rsync.sh) передає лише `data/evidence/`,
+`data/events.db` і `data/logs/` на сервер через SSH-ключ. Перервані передачі
+продовжуються з `.rsync-partial` на сервері; SQLite-база передається як
+консистентний snapshot, тож її безпечно синхронізувати під час роботи застосунку.
+
+```bash
+chmod +x upload_rsync.sh
+./upload_rsync.sh              # оновити та додати файли
+./upload_rsync.sh --dry-run    # показати зміни без передавання
+./upload_rsync.sh --verify     # передати й перевірити контрольні суми
+./upload_rsync.sh --delete     # також видалити на сервері файли, видалені локально
+```
+
+За замовчуванням видалення на сервері вимкнене. Вивід також пишеться до
+`.sync-logs/`; параметри підключення можна перевизначити через змінні середовища
+`REMOTE_HOST`, `REMOTE_DATA_DIR` та `SSH_KEY`.
+
 Локальний файл або RTSP:
 
 ```bash

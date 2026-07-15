@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Камера 5019 · Ревʼю детекцій</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='82'>🚛</text></svg>">
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
 <style type="text/tailwindcss">
   @theme { --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; }
@@ -98,6 +100,170 @@
           </template>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="advanced-analytics" aria-labelledby="advanced-analytics-title"
+           class="relative mb-8 overflow-hidden rounded-3xl bg-slate-900/80 p-5 shadow-2xl shadow-black/20 ring-1 ring-white/10 backdrop-blur sm:p-7">
+    <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/70 to-transparent"></div>
+
+    <div class="mb-6 flex flex-wrap items-start gap-4">
+      <div class="mr-auto max-w-2xl">
+        <div class="mb-2 flex items-center gap-2">
+          <span class="grid size-9 place-items-center rounded-2xl bg-cyan-400/10 text-lg ring-1 ring-cyan-300/20"></span>
+          <p class="text-[11px] font-bold uppercase tracking-[.22em] text-cyan-300">Аналітика</p>
+        </div>
+        <h2 id="advanced-analytics-title" class="text-2xl font-black tracking-tight text-white sm:text-3xl hidden">Рух транспорту без сліпих зон</h2>
+        <p class="mt-2 text-sm leading-6 text-slate-400 hidden">Тренди, навантаження по годинах, структура потоку та якість ревʼю — в одному зрізі.</p>
+      </div>
+      <div class="flex items-center gap-2 rounded-full bg-white/[.04] px-3 py-2 text-xs text-slate-400 ring-1 ring-white/10">
+        <span class="size-2 rounded-full" :class="advanced.loading ? 'animate-pulse bg-amber-400' : advanced.error ? 'bg-rose-400' : 'bg-emerald-400'"></span>
+        <span x-text="advanced.loading ? 'Оновлення…' : advanced.error ? 'Дані застаріли' : `Оновлено ${advanced.updatedAt || '—'}`"></span>
+      </div>
+    </div>
+
+    <div class="mb-6 flex flex-col gap-3 xl:flex-row xl:items-center">
+      <div class="flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-black/20 p-1.5 ring-1 ring-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+           aria-label="Період аналітики">
+        <template x-for="p in advancedPeriods" :key="p.value">
+          <button @click="setAdvancedPeriod(p.value)" :aria-pressed="advanced.period === p.value"
+                  class="min-h-10 shrink-0 rounded-xl px-4 py-2 text-sm font-bold transition active:scale-95"
+                  :class="advanced.period === p.value ? 'bg-cyan-300 text-slate-950 shadow-lg shadow-cyan-500/20' : 'text-slate-400 hover:bg-white/5 hover:text-white'"
+                  x-text="p.label"></button>
+        </template>
+      </div>
+      <label class="flex min-h-11 items-center gap-2 rounded-2xl bg-white/[.04] px-3 text-sm text-slate-400 ring-1 ring-white/10 focus-within:ring-2 focus-within:ring-cyan-300 xl:ml-auto">
+        <span class="shrink-0">Клас</span>
+        <select x-model="advanced.className" @change="loadAdvanced()"
+                class="min-w-32 flex-1 border-0 bg-transparent py-2 font-bold capitalize text-white outline-none">
+          <option class="bg-slate-900" value="">Весь транспорт</option>
+          <template x-for="c in analytics.classes ?? []" :key="c">
+            <option class="bg-slate-900" :value="c" x-text="c"></option>
+          </template>
+        </select>
+      </label>
+      <button @click="loadAdvanced()" :disabled="advanced.loading"
+              class="min-h-11 rounded-2xl bg-white/[.04] px-4 py-2 text-sm font-bold text-slate-300 ring-1 ring-white/10 transition hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50">
+        ↻ Оновити
+      </button>
+    </div>
+
+    <div x-show="advanced.error" x-transition.opacity role="alert"
+         class="mb-5 rounded-2xl bg-rose-500/10 px-4 py-3 text-sm text-rose-200 ring-1 ring-rose-400/20">
+      Не вдалося оновити панель. Показано останні успішно завантажені дані.
+    </div>
+
+    <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <template x-for="k in advancedKpis()" :key="k.label">
+        <article class="rounded-2xl bg-white/[.035] p-4 ring-1 ring-white/[.08] sm:p-5">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <p class="text-[10px] font-bold uppercase tracking-[.16em] text-slate-500" x-text="k.label"></p>
+            <span class="text-sm" :class="k.color" x-text="k.icon"></span>
+          </div>
+          <p class="text-2xl font-black tabular-nums text-white sm:text-3xl" x-text="k.value"></p>
+          <p class="mt-1 min-h-4 text-[11px]" :class="k.deltaClass" x-text="k.delta"></p>
+        </article>
+      </template>
+    </div>
+
+    <div class="mb-6 grid gap-3 lg:grid-cols-3">
+      <template x-for="item in advancedInsights()" :key="item.label">
+        <article class="flex items-start gap-3 rounded-2xl bg-gradient-to-br from-white/[.05] to-transparent p-4 ring-1 ring-white/[.08]">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl text-lg" :class="item.bg" x-text="item.icon"></span>
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-[.16em] text-slate-500" x-text="item.label"></p>
+            <p class="mt-1 font-bold text-slate-100" x-text="item.value"></p>
+            <p class="mt-1 text-xs leading-5 text-slate-500" x-text="item.note"></p>
+          </div>
+        </article>
+      </template>
+    </div>
+
+    <div x-show="advanced.data.total" class="grid gap-5 xl:grid-cols-12">
+      <article class="rounded-2xl bg-black/15 p-4 ring-1 ring-white/[.08] sm:p-5 xl:col-span-8">
+        <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p class="text-[10px] font-bold uppercase tracking-[.18em] text-slate-500">Головний сигнал</p>
+            <h3 class="mt-1 text-lg font-black text-white">Події по днях</h3>
+            <p class="mt-1 text-xs text-slate-500">Стовпчики — фактичний обсяг, лінія — 7-денне середнє. Клік по дню фільтрує події нижче.</p>
+          </div>
+          <div class="flex items-center gap-4 text-[11px] text-slate-400" aria-hidden="true">
+            <span class="flex items-center gap-2"><i class="size-2.5 rounded-sm bg-cyan-400"></i> Події</span>
+            <span class="flex items-center gap-2"><i class="h-0.5 w-5 bg-amber-300"></i> Середнє</span>
+          </div>
+        </div>
+        <div class="relative h-64 sm:h-80">
+          <canvas id="advanced-daily-chart" role="img" :aria-label="advancedDailyAria()">Динаміка подій по днях.</canvas>
+        </div>
+      </article>
+
+      <article class="rounded-2xl bg-black/15 p-4 ring-1 ring-white/[.08] sm:p-5 xl:col-span-4">
+        <div class="mb-4">
+          <p class="text-[10px] font-bold uppercase tracking-[.18em] text-slate-500">Ритм доби</p>
+          <h3 class="mt-1 text-lg font-black text-white">Навантаження по годинах</h3>
+          <p class="mt-1 text-xs text-slate-500">Локальний час камери · пік виділено бурштиновим.</p>
+        </div>
+        <div class="relative h-64 sm:h-80">
+          <canvas id="advanced-hour-chart" role="img" :aria-label="advancedHourAria()">Розподіл подій за годинами доби.</canvas>
+        </div>
+      </article>
+
+      <article class="rounded-2xl bg-black/15 p-4 ring-1 ring-white/[.08] sm:p-5 xl:col-span-6">
+        <div class="mb-4">
+          <p class="text-[10px] font-bold uppercase tracking-[.18em] text-slate-500">Структура потоку</p>
+          <h3 class="mt-1 text-lg font-black text-white">Класи транспорту</h3>
+        </div>
+        <div class="grid items-center gap-5 sm:grid-cols-[minmax(0,1fr)_13rem]">
+          <div class="relative h-56">
+            <canvas id="advanced-class-chart" role="img" :aria-label="advancedClassAria()">Частки класів транспорту.</canvas>
+            <div class="pointer-events-none absolute inset-0 grid place-items-center text-center" aria-hidden="true">
+              <div><p class="text-2xl font-black text-white" x-text="advanced.data.total ?? 0"></p><p class="text-[10px] uppercase tracking-wider text-slate-500">подій</p></div>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <template x-for="row in advancedClassRows()" :key="row.key">
+              <button @click="advanced.className = advanced.className === row.key ? '' : row.key; loadAdvanced()"
+                      class="flex min-h-10 w-full items-center gap-3 rounded-xl px-3 text-left transition hover:bg-white/5">
+                <span class="size-2.5 rounded-full" :style="`background:${row.color}`"></span>
+                <span class="flex-1 text-sm capitalize text-slate-300" x-text="row.key"></span>
+                <span class="text-sm font-black tabular-nums text-white" x-text="row.value"></span>
+                <span class="w-10 text-right text-xs tabular-nums text-slate-500" x-text="row.pct + '%' "></span>
+              </button>
+            </template>
+          </div>
+        </div>
+      </article>
+
+      <article class="rounded-2xl bg-black/15 p-4 ring-1 ring-white/[.08] sm:p-5 xl:col-span-6">
+        <div class="mb-4">
+          <p class="text-[10px] font-bold uppercase tracking-[.18em] text-slate-500">Контроль якості</p>
+          <h3 class="mt-1 text-lg font-black text-white">Статус ревʼю</h3>
+        </div>
+        <div class="grid items-center gap-5 sm:grid-cols-[minmax(0,1fr)_13rem]">
+          <div class="relative h-56">
+            <canvas id="advanced-review-chart" role="img" :aria-label="advancedReviewAria()">Частки статусів ручного ревʼю.</canvas>
+            <div class="pointer-events-none absolute inset-0 grid place-items-center text-center" aria-hidden="true">
+              <div><p class="text-2xl font-black text-white" x-text="advancedReviewCoverage() + '%' "></p><p class="text-[10px] uppercase tracking-wider text-slate-500">перевірено</p></div>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <template x-for="row in advancedReviewRows()" :key="row.key">
+              <div class="flex min-h-10 items-center gap-3 rounded-xl px-3">
+                <span class="size-2.5 rounded-full" :style="`background:${row.color}`"></span>
+                <span class="flex-1 text-sm text-slate-300" x-text="row.label"></span>
+                <span class="text-sm font-black tabular-nums text-white" x-text="row.value"></span>
+                <span class="w-10 text-right text-xs tabular-nums text-slate-500" x-text="row.pct + '%' "></span>
+              </div>
+            </template>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div x-show="!advanced.loading && !advanced.data.total"
+         class="rounded-2xl border border-dashed border-white/10 px-5 py-14 text-center">
+      <p class="text-lg font-bold text-slate-300">Немає даних за вибраний період</p>
+      <p class="mt-2 text-sm text-slate-500">Оберіть ширший діапазон або інший клас транспорту.</p>
     </div>
   </section>
 
@@ -236,11 +402,27 @@
 </div>
 
 <script>
+const advancedCharts = {};
+const advancedPalette = {
+  classes: { truck: '#f59e0b', car: '#38bdf8', bus: '#a78bfa', motorcycle: '#f472b6', other: '#64748b' },
+  reviews: { confirmed: '#34d399', rejected: '#fb7185', pending: '#f59e0b' },
+};
+
 function app() {
   return {
     events: [], stats: {}, analytics: {}, videos: [], video: '', modal: null, toast: '',
     filters: { date: '', status: '', class_name: '' },
     range: { from: '', to: '', trucksOnly: false },
+    advanced: {
+      data: {}, previous: null, period: 'all', className: '', latestDate: '',
+      from: '', to: '', loading: false, error: '', updatedAt: '', requestId: 0,
+    },
+    advancedPeriods: [
+      { value: 'all', label: 'Весь період' },
+      { value: '7', label: '7 днів' },
+      { value: '30', label: '30 днів' },
+      { value: '90', label: '90 днів' },
+    ],
     cards: [],
     async init() {
       this.cards = [
@@ -251,6 +433,7 @@ function app() {
         { label: 'Відхилено', value: () => this.stats.by_status?.rejected ?? 0, color: 'text-rose-300', glow: 'hover:shadow-rose-500/20' },
       ];
       await Promise.all([this.load(), this.loadAnalytics()]);
+      await this.loadAdvanced();
       this.videos = await (await fetch('/api/videos')).json();
       this.video = this.videos.find(v => v.name.includes('annotated'))?.url ?? this.videos[0]?.url ?? '';
     },
@@ -269,6 +452,227 @@ function app() {
     async loadAnalytics() {
       this.analytics = await (await fetch('/api/analytics?' + this.rangeParams())).json();
     },
+    setAdvancedPeriod(period) {
+      this.advanced.period = period;
+      this.loadAdvanced();
+    },
+    isoDate(date) {
+      const year = date.getFullYear(), month = String(date.getMonth() + 1).padStart(2, '0');
+      return `${year}-${month}-${String(date.getDate()).padStart(2, '0')}`;
+    },
+    dateAtNoon(value) { return new Date(`${value}T12:00:00`); },
+    advancedBounds() {
+      if (this.advanced.period === 'all' || !this.advanced.latestDate) return null;
+      const days = Number(this.advanced.period), to = this.dateAtNoon(this.advanced.latestDate);
+      const from = new Date(to); from.setDate(from.getDate() - days + 1);
+      const previousTo = new Date(from); previousTo.setDate(previousTo.getDate() - 1);
+      const previousFrom = new Date(previousTo); previousFrom.setDate(previousFrom.getDate() - days + 1);
+      return {
+        from: this.isoDate(from), to: this.isoDate(to),
+        previousFrom: this.isoDate(previousFrom), previousTo: this.isoDate(previousTo),
+      };
+    },
+    advancedParams(from = '', to = '') {
+      const p = new URLSearchParams();
+      if (from) p.set('from', from);
+      if (to) p.set('to', to);
+      if (this.advanced.className) p.set('class_name', this.advanced.className);
+      return p;
+    },
+    async analyticsRequest(params) {
+      const response = await fetch('/api/analytics?' + params);
+      if (!response.ok) throw new Error(`analytics ${response.status}`);
+      return response.json();
+    },
+    async loadAdvanced() {
+      const requestId = ++this.advanced.requestId;
+      this.advanced.loading = true;
+      this.advanced.error = '';
+      try {
+        if (!this.advanced.latestDate) {
+          const days = Object.keys(this.analytics.by_day ?? {}).sort();
+          this.advanced.latestDate = days.at(-1) ?? '';
+        }
+        const bounds = this.advancedBounds();
+        const current = this.analyticsRequest(this.advancedParams(bounds?.from, bounds?.to));
+        const previous = bounds
+          ? this.analyticsRequest(this.advancedParams(bounds.previousFrom, bounds.previousTo))
+          : Promise.resolve(null);
+        const [data, previousData] = await Promise.all([current, previous]);
+        if (requestId !== this.advanced.requestId) return;
+        this.advanced.data = data;
+        this.advanced.previous = previousData;
+        this.advanced.from = bounds?.from ?? '';
+        this.advanced.to = bounds?.to ?? '';
+        this.advanced.updatedAt = new Date().toLocaleTimeString('uk', { hour: '2-digit', minute: '2-digit' });
+        this.$nextTick(() => this.renderAdvancedCharts());
+      } catch (error) {
+        if (requestId !== this.advanced.requestId) return;
+        console.error('Advanced analytics:', error);
+        this.advanced.error = String(error);
+      } finally {
+        if (requestId === this.advanced.requestId) this.advanced.loading = false;
+      }
+    },
+    advancedReviewCoverage(data = this.advanced.data) {
+      const status = data?.by_status ?? {}, total = data?.total ?? 0;
+      return total ? Math.round(((status.confirmed ?? 0) + (status.rejected ?? 0)) / total * 100) : 0;
+    },
+    advancedRejectRate(data = this.advanced.data) {
+      const status = data?.by_status ?? {}, reviewed = (status.confirmed ?? 0) + (status.rejected ?? 0);
+      return reviewed ? Math.round((status.rejected ?? 0) / reviewed * 100) : 0;
+    },
+    advancedDelta(current, previous, lowerIsBetter = false) {
+      if (!this.advanced.previous) return { text: 'За вибраний період', cls: 'text-slate-500' };
+      if (!previous) return { text: current ? 'Нові дані' : 'Без змін', cls: current ? 'text-cyan-300' : 'text-slate-500' };
+      const pct = Math.round((current - previous) / previous * 100), good = lowerIsBetter ? pct <= 0 : pct >= 0;
+      return { text: `${pct > 0 ? '+' : ''}${pct}% до попер. періоду`, cls: good ? 'text-emerald-300' : 'text-rose-300' };
+    },
+    advancedKpis() {
+      const data = this.advanced.data ?? {}, previous = this.advanced.previous;
+      const total = data.total ?? 0, prevTotal = previous?.total ?? 0;
+      const avg = data.avg_per_day ?? 0, prevAvg = previous?.avg_per_day ?? 0;
+      const truckShare = total ? Math.round((data.trucks ?? 0) / total * 100) : 0;
+      const prevTruckShare = prevTotal ? Math.round((previous?.trucks ?? 0) / prevTotal * 100) : 0;
+      const coverage = this.advancedReviewCoverage(data), prevCoverage = this.advancedReviewCoverage(previous);
+      const rejectRate = this.advancedRejectRate(data), prevRejectRate = this.advancedRejectRate(previous);
+      return [
+        { label: 'Події', value: total, icon: '↗', color: 'text-cyan-300', ...this.kpiDelta(total, prevTotal) },
+        { label: 'Середнє / день', value: avg, icon: '◫', color: 'text-sky-300', ...this.kpiDelta(avg, prevAvg) },
+        { label: 'Частка truck', value: `${truckShare}%`, icon: '🚛', color: 'text-amber-300', ...this.kpiDelta(truckShare, prevTruckShare) },
+        { label: 'Перевірено', value: `${coverage}%`, icon: '✓', color: 'text-emerald-300', ...this.kpiDelta(coverage, prevCoverage) },
+        { label: 'Відхилено', value: `${rejectRate}%`, icon: '!', color: 'text-rose-300', ...this.kpiDelta(rejectRate, prevRejectRate, true) },
+      ];
+    },
+    kpiDelta(current, previous, lowerIsBetter = false) {
+      const delta = this.advancedDelta(Number(current), Number(previous), lowerIsBetter);
+      return { delta: delta.text, deltaClass: delta.cls };
+    },
+    advancedPeakDay() {
+      const entries = Object.entries(this.advanced.data.by_day ?? {});
+      return entries.length ? entries.reduce((best, item) => item[1] > best[1] ? item : best) : null;
+    },
+    advancedInsights() {
+      const peakDay = this.advancedPeakDay(), pending = this.advanced.data.by_status?.pending ?? 0;
+      const reviewed = (this.advanced.data.by_status?.confirmed ?? 0) + (this.advanced.data.by_status?.rejected ?? 0);
+      return [
+        { label: 'Найактивніший день', value: peakDay ? `${this.fmtLongDate(peakDay[0])} · ${peakDay[1]} подій` : '—', note: 'День із найбільшим транспортним потоком у зрізі.', icon: '◆', bg: 'bg-cyan-400/10 text-cyan-300' },
+        { label: 'Пікове вікно', value: this.advanced.data.peak_hour != null ? `${this.advanced.data.peak_hour}:00–${String((Number(this.advanced.data.peak_hour) + 1) % 24).padStart(2, '0')}:00` : '—', note: 'Година доби з найбільшою кількістю подій.', icon: '◷', bg: 'bg-amber-400/10 text-amber-300' },
+        { label: 'Черга ревʼю', value: `${pending} очікують`, note: reviewed ? `${reviewed} подій уже мають рішення.` : 'Рішення ще не зафіксовані.', icon: '✓', bg: 'bg-emerald-400/10 text-emerald-300' },
+      ];
+    },
+    advancedDailySeries() {
+      const source = this.advanced.data.by_day ?? {};
+      let labels = Object.keys(source).sort();
+      if (this.advanced.from && this.advanced.to) {
+        labels = [];
+        for (let day = this.dateAtNoon(this.advanced.from), end = this.dateAtNoon(this.advanced.to); day <= end; day.setDate(day.getDate() + 1)) labels.push(this.isoDate(day));
+      }
+      const values = labels.map(label => source[label] ?? 0);
+      const average = values.map((_, index) => {
+        const window = values.slice(Math.max(0, index - 6), index + 1);
+        return Number((window.reduce((sum, value) => sum + value, 0) / window.length).toFixed(1));
+      });
+      return { labels, values, average };
+    },
+    advancedClassRows() {
+      const source = this.advanced.data.by_class ?? {}, total = this.advanced.data.total ?? 0;
+      return Object.entries(source).sort((a, b) => b[1] - a[1]).map(([key, value]) => ({
+        key, value, pct: total ? Math.round(value / total * 100) : 0,
+        color: advancedPalette.classes[key] ?? '#64748b',
+      }));
+    },
+    advancedReviewRows() {
+      const source = this.advanced.data.by_status ?? {}, total = this.advanced.data.total ?? 0;
+      const labels = { confirmed: 'Підтверджено', rejected: 'Відхилено', pending: 'Очікує' };
+      return ['confirmed', 'rejected', 'pending'].map(key => ({
+        key, label: labels[key], value: source[key] ?? 0,
+        pct: total ? Math.round((source[key] ?? 0) / total * 100) : 0,
+        color: advancedPalette.reviews[key],
+      }));
+    },
+    advancedChartOptions() {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      return {
+        responsive: true, maintainAspectRatio: false, normalized: true,
+        animation: reduced ? false : { duration: 450 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#0f172a', borderColor: 'rgba(148,163,184,.22)', borderWidth: 1,
+            titleColor: '#f8fafc', bodyColor: '#cbd5e1', padding: 12, displayColors: true,
+          },
+        },
+      };
+    },
+    renderAdvancedCharts() {
+      if (!window.Chart) {
+        this.advanced.error = 'Chart.js is unavailable';
+        return;
+      }
+      Object.values(advancedCharts).forEach(chart => chart.destroy());
+      Object.keys(advancedCharts).forEach(key => delete advancedCharts[key]);
+      if (!this.advanced.data.total) return;
+
+      Chart.defaults.color = '#94a3b8';
+      Chart.defaults.font.family = 'ui-sans-serif, system-ui, "Segoe UI", sans-serif';
+      const common = this.advancedChartOptions(), grid = 'rgba(148,163,184,.09)';
+      const daily = this.advancedDailySeries();
+      advancedCharts.daily = new Chart(document.getElementById('advanced-daily-chart'), {
+        data: { labels: daily.labels, datasets: [
+          { type: 'bar', label: 'Події', data: daily.values, backgroundColor: 'rgba(34,211,238,.66)', hoverBackgroundColor: '#67e8f9', borderRadius: 6, borderSkipped: false, maxBarThickness: 34 },
+          { type: 'line', label: '7-денне середнє', data: daily.average, borderColor: '#fcd34d', backgroundColor: 'rgba(252,211,77,.12)', borderWidth: 2, pointRadius: 0, pointHitRadius: 12, tension: .32, fill: false },
+        ]},
+        options: { ...common,
+          onClick: (_, elements) => elements.length && this.drillAdvancedDay(daily.labels[elements[0].index]),
+          scales: {
+            x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8, callback: (_, index) => this.fmtDate(daily.labels[index]) } },
+            y: { beginAtZero: true, grid: { color: grid }, ticks: { precision: 0 } },
+          },
+        },
+      });
+
+      const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
+      const hourValues = hours.map(hour => this.advanced.data.by_hour?.[hour] ?? 0);
+      advancedCharts.hours = new Chart(document.getElementById('advanced-hour-chart'), {
+        type: 'bar',
+        data: { labels: hours, datasets: [{ label: 'Події', data: hourValues,
+          backgroundColor: hours.map(hour => hour === this.advanced.data.peak_hour ? '#fbbf24' : 'rgba(56,189,248,.58)'),
+          hoverBackgroundColor: hours.map(hour => hour === this.advanced.data.peak_hour ? '#fcd34d' : '#7dd3fc'),
+          borderRadius: 5, borderSkipped: false }] },
+        options: { ...common, scales: {
+          x: { grid: { display: false }, ticks: { callback: (_, index) => Number(hours[index]) % 3 === 0 ? hours[index] : '' } },
+          y: { beginAtZero: true, grid: { color: grid }, ticks: { precision: 0, maxTicksLimit: 5 } },
+        }},
+      });
+
+      const classes = this.advancedClassRows();
+      advancedCharts.classes = new Chart(document.getElementById('advanced-class-chart'), {
+        type: 'doughnut',
+        data: { labels: classes.map(row => row.key), datasets: [{ data: classes.map(row => row.value), backgroundColor: classes.map(row => row.color), borderWidth: 0, hoverOffset: 5, spacing: 3 }] },
+        options: { ...common, cutout: '74%', plugins: { ...common.plugins, tooltip: { ...common.plugins.tooltip, callbacks: { label: context => ` ${context.label}: ${context.raw}` } } } },
+      });
+
+      const reviews = this.advancedReviewRows();
+      advancedCharts.reviews = new Chart(document.getElementById('advanced-review-chart'), {
+        type: 'doughnut',
+        data: { labels: reviews.map(row => row.label), datasets: [{ data: reviews.map(row => row.value), backgroundColor: reviews.map(row => row.color), borderWidth: 0, hoverOffset: 5, spacing: 3 }] },
+        options: { ...common, cutout: '74%', plugins: { ...common.plugins, tooltip: { ...common.plugins.tooltip, callbacks: { label: context => ` ${context.label}: ${context.raw}` } } } },
+      });
+    },
+    drillAdvancedDay(day) {
+      this.filters.date = day;
+      this.load();
+      this.notify(`Події за ${this.fmtLongDate(day)}`);
+    },
+    advancedDailyAria() {
+      const peak = this.advancedPeakDay();
+      return peak ? `Події по днях. Максимум ${peak[1]} за ${this.fmtLongDate(peak[0])}.` : 'Подій за період немає.';
+    },
+    advancedHourAria() { return this.advanced.data.peak_hour != null ? `Події по годинах. Пікова година ${this.advanced.data.peak_hour}:00.` : 'Погодинних даних немає.'; },
+    advancedClassAria() { return 'Класи транспорту: ' + this.advancedClassRows().map(row => `${row.key} ${row.value}`).join(', '); },
+    advancedReviewAria() { return 'Статуси ревʼю: ' + this.advancedReviewRows().map(row => `${row.label} ${row.value}`).join(', '); },
     exportUrl(kind) { return '/api/' + kind + '?' + this.rangeParams(); },
     analyticsKpis() {
       const a = this.analytics;
@@ -302,6 +706,7 @@ function app() {
     notify(msg) { this.toast = msg; setTimeout(() => this.toast = '', 1800); },
     displayClass: e => (e.true_label ?? '').trim() || e.effective_class_name || e.class_name,
     fmtDate: d => new Date(d).toLocaleDateString('uk', { day: '2-digit', month: '2-digit' }),
+    fmtLongDate: d => new Date(`${d}T12:00:00`).toLocaleDateString('uk', { day: 'numeric', month: 'short', year: 'numeric' }),
     fmtTs: t => new Date(t).toLocaleString('uk', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
     classPill(c) {
       return {
