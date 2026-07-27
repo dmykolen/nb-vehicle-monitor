@@ -1,0 +1,24 @@
+services:
+  webui:
+    build:
+      context: .
+      dockerfile: Dockerfile.webui
+    restart: unless-stopped
+    env_file: .env.webui
+    network_mode: host
+    user: "1002:1002"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /app/data
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8077/api/stats', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s

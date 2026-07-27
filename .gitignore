@@ -1,4 +1,5 @@
 .env
+.env.webui
 .venv/
 __pycache__/
 *.py[cod]
@@ -31,3 +32,4 @@ tmp/
 try.ipynb
 .sync-logs/
 .sync-data.lock
+.process-new-videos.lock

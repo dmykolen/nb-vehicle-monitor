@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# One-way synchronization of the review data to the server.
+# One-way synchronization of evidence and logs to the server.
 
 set -Eeuo pipefail
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly DATA_DIR="${DATA_DIR:-${SCRIPT_DIR}/data}"
-readonly LOCAL_DB="${LOCAL_DB:-${DATA_DIR}/events.db}"
 readonly REMOTE_HOST="${REMOTE_HOST:-mykolenko@192.168.210.36}"
 readonly REMOTE_DATA_DIR="${REMOTE_DATA_DIR:-nb-vehicle-monitor/data}"
 readonly REMOTE_TARGET="${REMOTE_HOST}:~/${REMOTE_DATA_DIR}"
@@ -16,24 +15,29 @@ readonly LOCK_FILE="${SCRIPT_DIR}/.sync-data.lock"
 DELETE_REMOTE=false
 DRY_RUN=false
 VERIFY=false
-SNAPSHOT=""
+VERIFY_FILES_FROM=""
 RUN_LOG=""
 
 usage() {
   cat <<'EOF'
 Usage: ./upload_rsync.sh [OPTIONS]
 
-Synchronizes data/evidence/, data/events.db, and data/logs/ to
+Synchronizes data/evidence/ and data/logs/ to
 mykolenko@192.168.210.36:~/nb-vehicle-monitor/data.
+
+The database is never copied or replaced; both the local batch and remote UI
+use the central PostgreSQL database configured by VM_DB_URL.
 
 Options:
   --delete   Remove remote evidence/log files that were removed locally.
   --dry-run  Show what would change without modifying the remote server.
   --verify   After a successful upload, checksum all transferred data.
+  --verify-files-from FILE
+              Checksum only evidence paths listed in FILE, plus all logs.
   -h, --help Show this help.
 
 Configuration can be overridden with environment variables:
-  REMOTE_HOST, REMOTE_DATA_DIR, SSH_KEY, DATA_DIR, LOCAL_DB, SYNC_LOG_DIR.
+  REMOTE_HOST, REMOTE_DATA_DIR, SSH_KEY, DATA_DIR, SYNC_LOG_DIR.
 EOF
 }
 
@@ -50,7 +54,6 @@ die() {
 
 cleanup() {
   local status=$?
-  [[ -n "$SNAPSHOT" ]] && rm -f -- "$SNAPSHOT"
   (( status == 0 )) || log "Synchronization stopped (exit code ${status}). Re-run this command to resume partial transfers."
 }
 
@@ -61,20 +64,34 @@ while (( $# )); do
     --delete) DELETE_REMOTE=true ;;
     --dry-run) DRY_RUN=true ;;
     --verify) VERIFY=true ;;
+    --verify-files-from)
+      [[ $# -ge 2 ]] || die "--verify-files-from requires a file"
+      VERIFY_FILES_FROM=$2
+      shift
+      ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown option: $1" ;;
   esac
   shift
 done
 
-for command in rsync ssh sqlite3 flock; do
+for command in rsync ssh flock; do
   command -v "$command" >/dev/null || die "Required command is not installed: ${command}"
 done
 
 [[ -f "$SSH_KEY" ]] || die "SSH key does not exist: ${SSH_KEY}"
-[[ -f "$LOCAL_DB" ]] || die "Database does not exist: ${LOCAL_DB}"
 [[ -d "${DATA_DIR}/evidence" ]] || die "Directory does not exist: ${DATA_DIR}/evidence"
 [[ -d "${DATA_DIR}/logs" ]] || die "Directory does not exist: ${DATA_DIR}/logs"
+if [[ -n "$VERIFY_FILES_FROM" ]]; then
+  [[ -f "$VERIFY_FILES_FROM" ]] || die "Verification list does not exist: ${VERIFY_FILES_FROM}"
+  while IFS= read -r relative || [[ -n "$relative" ]]; do
+    [[ -n "$relative" ]] || continue
+    [[ "$relative" != /* && "/$relative/" != *"/../"* ]] \
+      || die "Unsafe evidence path in verification list: ${relative}"
+    [[ -f "${DATA_DIR}/evidence/${relative}" ]] \
+      || die "Evidence from verification list does not exist: ${relative}"
+  done < "$VERIFY_FILES_FROM"
+fi
 
 mkdir -p -- "$LOG_DIR"
 RUN_LOG="${LOG_DIR}/upload-$(date '+%F_%H-%M-%S').log"
@@ -112,13 +129,6 @@ if "$DRY_RUN"; then
   RSYNC_OPTIONS+=(--dry-run)
 fi
 
-create_database_snapshot() {
-  SNAPSHOT="$(mktemp "${DATA_DIR}/.events.db.sync.XXXXXX")"
-  chmod 600 -- "$SNAPSHOT"
-  log "Creating a consistent SQLite snapshot of ${LOCAL_DB}"
-  sqlite3 "$LOCAL_DB" ".backup '$SNAPSHOT'"
-}
-
 prepare_remote_directories() {
   "$DRY_RUN" && return
   log "Checking remote directories on ${REMOTE_HOST}"
@@ -150,21 +160,38 @@ verify_path() {
   rm -f -- "$differences"
 }
 
+verify_selected_evidence() {
+  local differences
+
+  differences="$(mktemp)"
+  rsync --archive --checksum --dry-run --itemize-changes --out-format='%i %n%L' \
+    --files-from="$VERIFY_FILES_FROM" \
+    -e "${SSH_COMMAND[*]}" \
+    "${DATA_DIR}/evidence/" "${REMOTE_TARGET}/evidence/" >"$differences"
+  if [[ -s "$differences" ]]; then
+    tee -a "$RUN_LOG" < "$differences"
+    rm -f -- "$differences"
+    die "Checksum verification failed for selected evidence files"
+  fi
+  rm -f -- "$differences"
+}
+
 log "Starting synchronization to ${REMOTE_TARGET}"
 "$DRY_RUN" && log "Dry-run: no files will be changed on the server."
 "$DELETE_REMOTE" && log "Remote files absent locally will be deleted after a successful transfer."
 
-create_database_snapshot
 prepare_remote_directories
 
 sync_path "${DATA_DIR}/evidence/" "${REMOTE_TARGET}/evidence/"
-sync_path "$SNAPSHOT" "${REMOTE_TARGET}/events.db"
 sync_path "${DATA_DIR}/logs/" "${REMOTE_TARGET}/logs/"
 
 if "$VERIFY" && ! "$DRY_RUN"; then
   log "Verifying remote checksums (this can take time for evidence)."
   verify_path "${DATA_DIR}/evidence/" "${REMOTE_TARGET}/evidence/"
-  verify_path "$SNAPSHOT" "${REMOTE_TARGET}/events.db"
+  verify_path "${DATA_DIR}/logs/" "${REMOTE_TARGET}/logs/"
+elif [[ -n "$VERIFY_FILES_FROM" ]] && ! "$DRY_RUN"; then
+  log "Verifying checksums for processed evidence and all logs."
+  verify_selected_evidence
   verify_path "${DATA_DIR}/logs/" "${REMOTE_TARGET}/logs/"
 fi
 
