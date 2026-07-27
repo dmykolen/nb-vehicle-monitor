@@ -1,4 +1,4 @@
-"""Main loop: ROI band -> hybrid YOLO+motion tracking -> line counter -> SQLite.
+"""Main loop: ROI band -> hybrid YOLO+motion tracking -> line counter -> database.
 
 Only a configurable band around the monitored road (``roi``) is analysed,
 upscaled via ``imgsz``: that keeps the other roads out of the count and makes
@@ -141,7 +141,7 @@ def save_evidence(frame, cfg: Settings, boxes, total, box_xyxy, stamp: datetime,
 def run(cfg: Settings) -> int:
     limit_cpu_threads(cfg.cpu_threads)
     device = cfg.resolved_device()
-    session_factory = make_session_factory(cfg.db_url)
+    session_factory = make_session_factory(cfg.db_url, cfg.db_schema)
     if not is_stream(cfg.source):
         if removed := clear_source(session_factory, cfg.source):
             log.info("re-run: cleared %d prior event(s) for %s", removed, cfg.source)

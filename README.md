@@ -2,7 +2,7 @@
 
 Автоматичний підрахунок зерновозів, що їдуть повз філію до елеватора
 конкурента. YOLO-детекція + ByteTrack-трекінг (Ultralytics), підрахунок
-перетину лінії з фільтром напрямку, події в SQLite, докази (кадр + кроп) на
+перетину лінії з фільтром напрямку, події в PostgreSQL або SQLite, докази (кадр + кроп) на
 диску.
 
 ## Швидкий старт
@@ -15,10 +15,11 @@ uv run vehicle-monitor          # або: uv run python main.py
 
 ## Синхронізація даних на сервер
 
-[`upload_rsync.sh`](upload_rsync.sh) передає лише `data/evidence/`,
-`data/events.db` і `data/logs/` на сервер через SSH-ключ. Перервані передачі
-продовжуються з `.rsync-partial` на сервері; SQLite-база передається як
-консистентний snapshot, тож її безпечно синхронізувати під час роботи застосунку.
+[`upload_rsync.sh`](upload_rsync.sh) передає лише `data/evidence/` і
+`data/logs/` на сервер через SSH-ключ. Перервані передачі продовжуються з
+`.rsync-partial` на сервері. База не копіюється і не може бути перезаписана:
+локальний batch та Docker web UI напряму працюють з PostgreSQL schema
+`vehicle_monitor`.
 
 ```bash
 chmod +x upload_rsync.sh
@@ -31,6 +32,64 @@ chmod +x upload_rsync.sh
 За замовчуванням видалення на сервері вимкнене. Вивід також пишеться до
 `.sync-logs/`; параметри підключення можна перевизначити через змінні середовища
 `REMOTE_HOST`, `REMOTE_DATA_DIR` та `SSH_KEY`.
+
+## Автоматичний щоденний pipeline
+
+Звичайний запуск:
+
+```bash
+./process_new_videos.sh
+```
+
+На початку і в кінці скрипт показує кількість events у PostgreSQL та evidence
+на remote host. Фінальний рядок `GROWTH` показує приріст за час запуску. Оскільки
+PostgreSQL спільний, у приріст можуть потрапити записи іншого паралельного writer.
+
+Pipeline виконує такі кроки:
+
+1. перевіряє SSH/VPN, PostgreSQL, GPU `0,1` та бере exclusive lock;
+2. спочатку завершує вже скачаний або перерваний локальний backlog — тому два чи
+   більше накопичених днів обробляються хронологічно й не губляться;
+3. підхоплює лише завершені cron-експорти з remote `~/download-video`, переносить
+   їх у `~/video_elevator_road` та продовжує download через `.rsync-partial`;
+4. перевіряє вільний диск, автоматично ділить raw export і запускає batch на
+   двох GPU; готові чанки пропускаються, незавершені запускаються повторно;
+5. для кожного чанка звіряє останній успішний `runs`, `runs.events` із фактичними
+   rows у `truck_events`, а також наявність усіх локальних frame/crop JPEG;
+6. передає evidence/logs та checksum-перевіряє evidence поточного export на
+   remote host;
+7. переносить remote raw у `~/video_elevator_road_processed`, щоб його не
+   скачати повторно;
+8. лише після всіх перевірок видаляє локальний raw і його `video_YYYYMMDD`
+   chunks. Evidence і logs локально не видаляються.
+
+При SSH/VPN, PostgreSQL, GPU, disk, batch, upload або checksum помилці скрипт
+завершується non-zero, а raw/chunks залишаються. Pending-marker у
+`data/pipeline-state/` змушує наступний запуск продовжити навіть після падіння
+між PostgreSQL commit та upload.
+
+Опції:
+
+```bash
+./process_new_videos.sh --check          # тільки preflight і поточні counters
+./process_new_videos.sh --date 20260724  # обробити лише один день
+./process_new_videos.sh --no-download    # лише вже локальний backlog
+./process_new_videos.sh --no-upload      # DB пишеться; upload/delete відкладені
+./process_new_videos.sh --keep-videos    # upload+verify, але не видаляти відео
+./process_new_videos.sh --help           # актуальна довідка
+```
+
+`--keep-videos` атомарно замінює `.pending` на `.kept`, тому наступні запуски
+не обробляють навмисно збережений export повторно. Щоб пізніше дозволити
+стандартний cleanup, видаліть відповідний `data/pipeline-state/*.kept` і
+запустіть pipeline без `--keep-videos`.
+
+Remote inbox/staging/archive налаштовуються через `REMOTE_INBOX_DIR`,
+`REMOTE_VIDEO_DIR`, `REMOTE_PROCESSED_VIDEO_DIR` і
+`REMOTE_READY_AGE_MINUTES`; локальні робочі шляхи — через
+`VIDEO_DOWNLOAD_DIR` та `VM_PIPELINE_STATE_DIR`.
+
+Деталі й діагностика: [FLOW_MANUAL_EXECUTION.md](FLOW_MANUAL_EXECUTION.md).
 
 Локальний файл або RTSP:
 
@@ -71,8 +130,9 @@ uv run vehicle-monitor-batch --source-dir video_test --device 0,1 --db-url sqlit
    рахується лише раз; мусить прожити `min_hits` кадрів і зміститись на
    `min_travel_px` у потрібний бік (припарковані/черга не рахуються);
    «перенароджені» біля лінії треки глушаться `cooldown_s`/`dedup_px`.
-4. Кожен підрахунок → рядок у SQLite (`data/events.db`, таблиця
-   `truck_events`) + два JPEG у `data/evidence/`: повний анотований кадр і
+4. Кожен підрахунок → рядок у налаштованій БД (PostgreSQL у production,
+   локально за замовчуванням SQLite `data/events.db`, таблиця `truck_events`)
+   + два JPEG у `data/evidence/`: повний анотований кадр і
    кроп вантажівки. У рядку: час події, час у відео, кадр, track_id,
    class_id/name, confidence, шляхи до доказів, `review_status`
    (pending/confirmed/rejected), `true_label`, `notes` — для ручної верифікації
@@ -130,7 +190,8 @@ uv run vehicle-monitor-batch --source-dir video_06_07_08_rsync --devices '[0,1]'
 і підхопить лише нові/недокачані файли (биті, як-от без moov-атома, пропускає
 з попередженням). Обробка одного файлу **ідемпотентна**: перед стартом старі
 події й evidence цього файлу видаляються, тож перезапуск після збою не дублює.
-Паралельний запис у SQLite безпечний (WAL + busy_timeout); імена evidence
+Паралельний запис у PostgreSQL безпечний; для fallback SQLite використовуються
+WAL + busy_timeout. Імена evidence
 містять файл-джерело і час зйомки, тож не колізять.
 
 **GPU-прив'язка**: кожен субпроцес отримує реальний індекс GPU через
@@ -154,7 +215,7 @@ uv run vehicle-monitor-batch --source-dir video_06_07_08_rsync --devices '[0,1]'
 1080p (`auto_hires`) перемикається на окремий профіль: транспорт там у ~2.7×
 більший, слабкі YOLO-детекції зшиваються з motion, а лінію/ROI пересунуто в зону без
 оклюзії деревами (де лінійне масштабування ставило її неправильно і плодило
-хибні детекти). Для 1080p лінія стоїть на `x=700`: слабкі детекції встигають
+хибні детекти). Для 1080p лінія стоїть на `x=650`: слабкі детекції встигають
 сформувати трек до перетину, але дорога ще не закрита деревами. Motion-only
 треки проходять додаткову перевірку прямолінійності, стабільності по вертикалі,
 частоти спостережень і розміру. Будь-який hi-res трек, що стає ширшим за
@@ -175,13 +236,14 @@ uv run vehicle-monitor-batch --source-dir video_06_07_08_rsync --devices '[0,1]'
 ## Веб-інтерфейс ревʼю
 
 ```bash
-uv run vehicle-monitor-review        # http://127.0.0.1:8077 (порт: VM_WEB_PORT / --web-port)
+uv run vehicle-monitor-ui            # http://127.0.0.1:8077 (порт: VM_WEB_PORT / --web-port)
 ```
 
-Дашборд над `data/events.db`: загальна статистика, **панель аналітики**
+Дашборд над БД з `VM_DB_URL`: загальна статистика, **панель аналітики**
 (період від/до, KPI за період — усього/зерновозів/у середньому за день/пік-година,
 графіки по днях і по годинах доби, тумблер «лише зерновози»), фільтри за датою,
-статусом і класом, картки подій з кропами.
+статусом і класом, картки подій з кропами. Картки завантажуються сторінками по
+120, щоб графіки не чекали передачі й DOM-рендерингу всієї історії.
 
 **Аналітика й експорт** рахуються за **часом зйомки** (`captured_at`), не
 обробки. Кнопки експорту віддають CSV (Excel відкриває напряму) з урахуванням
@@ -195,6 +257,10 @@ API: `/api/analytics`, `/api/export.csv`, `/api/summary.csv` (параметри
 браузери mp4v не програють. Фронтенд — один файл
 [review.html](vehicle_monitor/review.html) (Tailwind + Alpine з CDN), бекенд —
 [webui.py](vehicle_monitor/webui.py) (FastAPI).
+
+На remote host UI запускається через [compose.webui.yaml](compose.webui.yaml).
+Host-директорія `data/` bind-mounted у container, тому evidence, передані через
+`upload_rsync.sh`, не копіюються в image і доступні UI одразу після rsync.
 
 ## Геометрія сцени (дефолти під камеру 5019)
 

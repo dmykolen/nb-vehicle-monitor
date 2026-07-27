@@ -10,6 +10,8 @@ import io
 import logging
 import subprocess
 from collections import defaultdict
+from datetime import date as Date
+from datetime import timezone
 from pathlib import Path
 
 import uvicorn
@@ -17,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import extract, func, select
 
 from .config import Settings
 from .db import TruckEvent, make_session_factory
@@ -38,8 +40,11 @@ def _serialize(e: TruckEvent) -> dict:
         return f"/{p}" if p and Path(p).is_file() and not Path(p).is_absolute() else None
 
     effective_class_name = (e.true_label or "").strip() or e.class_name
+    created_at = e.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
     return {
-        "id": e.id, "created_at": e.created_at.isoformat() + "Z",
+        "id": e.id, "created_at": created_at.isoformat().replace("+00:00", "Z"),
         "captured_at": e.captured_at.isoformat() if e.captured_at else None,
         "source": e.source,
         "video_ts_s": e.video_ts_s, "frame_index": e.frame_index,
@@ -62,17 +67,17 @@ def _effective_class_name():
 
 
 def _event_hour():
-    """Hour-of-day ('00'..'23') of the capture (or processing) time."""
-    return func.strftime("%H", func.coalesce(TruckEvent.captured_at, TruckEvent.created_at))
+    """Hour-of-day of the capture (or processing) time."""
+    return extract("hour", func.coalesce(TruckEvent.captured_at, TruckEvent.created_at))
 
 
 def _range_filters(frm: str | None, to: str | None, class_name: str | None):
     """Analytics filters: inclusive date range on business date + class."""
     f = []
     if frm:
-        f.append(_event_date() >= frm)
+        f.append(_event_date() >= Date.fromisoformat(frm))
     if to:
-        f.append(_event_date() <= to)
+        f.append(_event_date() <= Date.fromisoformat(to))
     if class_name:
         f.append(_effective_class_name() == class_name)
     return f
@@ -86,7 +91,7 @@ def _event_filters(
 ):
     filters = []
     if date and exclude != "date":
-        filters.append(_event_date() == date)
+        filters.append(_event_date() == Date.fromisoformat(date))
     if status and exclude != "status":
         filters.append(TruckEvent.review_status == status)
     if class_name and exclude != "class_name":
@@ -120,18 +125,25 @@ def _browser_video(src: Path) -> Path | None:
 
 def create_app(cfg: Settings) -> FastAPI:
     app = FastAPI(title="vehicle-monitor review")
-    session_factory = make_session_factory(cfg.db_url)
+    session_factory = make_session_factory(cfg.db_url, cfg.db_schema)
 
     @app.get("/api/events")
     def events(
         date: str | None = None,
         status: str | None = None,
         class_name: str | None = None,
+        limit: int = Query(120, ge=1, le=500),
+        offset: int = Query(0, ge=0),
     ):
         q = (
             select(TruckEvent)
             .where(*_event_filters(date, status, class_name))
-            .order_by(func.coalesce(TruckEvent.captured_at, TruckEvent.created_at).desc())
+            .order_by(
+                TruckEvent.captured_at.desc().nulls_last(),
+                TruckEvent.created_at.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
         )
         with session_factory() as s:
             return [_serialize(e) for e in s.scalars(q)]
@@ -143,18 +155,19 @@ def create_app(cfg: Settings) -> FastAPI:
         class_name: str | None = None,
     ):
         with session_factory() as s:
+            effective_class = _effective_class_name()
             by_status = dict(s.execute(
                 select(TruckEvent.review_status, func.count())
                 .where(*_event_filters(date, status, class_name, "status"))
                 .group_by(TruckEvent.review_status)).all())
-            by_date = dict(s.execute(
+            by_date = {str(k): n for k, n in s.execute(
                 select(_event_date(), func.count())
                 .where(*_event_filters(date, status, class_name, "date"))
-                .group_by(_event_date()).order_by(_event_date())).all())
+                .group_by(_event_date()).order_by(_event_date())).all()}
             by_class = dict(s.execute(
-                select(_effective_class_name(), func.count())
+                select(effective_class, func.count())
                 .where(*_event_filters(date, status, class_name, "class_name"))
-                .group_by(_effective_class_name())).all())
+                .group_by(effective_class)).all())
             total = s.scalar(
                 select(func.count()).select_from(TruckEvent)
                 .where(*_event_filters(date, status, class_name))
@@ -174,8 +187,8 @@ def create_app(cfg: Settings) -> FastAPI:
                 return dict(s.execute(
                     select(expr, func.count()).where(*filt)
                     .group_by(expr).order_by(expr)).all())
-            by_day = grouped(_event_date())
-            by_hour = grouped(_event_hour())
+            by_day = {str(k): n for k, n in grouped(_event_date()).items()}
+            by_hour = {f"{int(k):02d}": n for k, n in grouped(_event_hour()).items()}
             by_class = grouped(_effective_class_name())
             by_status = grouped(TruckEvent.review_status)
         total = sum(by_status.values())
@@ -224,9 +237,10 @@ def create_app(cfg: Settings) -> FastAPI:
     ):
         filt = _range_filters(frm, to, class_name)
         day = _event_date()
+        effective_class = _effective_class_name()
         with session_factory() as s:
-            cls_rows = s.execute(select(day, _effective_class_name(), func.count())
-                                 .where(*filt).group_by(day, _effective_class_name())).all()
+            cls_rows = s.execute(select(day, effective_class, func.count())
+                                 .where(*filt).group_by(day, effective_class)).all()
             st_rows = s.execute(select(day, TruckEvent.review_status, func.count())
                                 .where(*filt).group_by(day, TruckEvent.review_status)).all()
         days: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))

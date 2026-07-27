@@ -13,7 +13,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-import torch
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -138,6 +137,9 @@ class Settings(BaseSettings):
 
     # --- persistence -----------------------------------------------------
     db_url: str = Field("sqlite:///data/events.db", description="SQLAlchemy database URL")
+    db_schema: str | None = Field(
+        None, description="PostgreSQL schema used as the exclusive search_path"
+    )
     evidence_dir: Path = Field(Path("data/evidence"), description="Where evidence JPEGs go")
 
     # --- output ----------------------------------------------------------
@@ -154,6 +156,8 @@ class Settings(BaseSettings):
     def resolved_device(self) -> str:
         if self.device != "auto":
             return self.device
+        import torch
+
         return "0" if torch.cuda.is_available() else "cpu"
 
     def scaled_to(self, w: int, h: int) -> "Settings":

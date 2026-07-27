@@ -304,7 +304,10 @@
     <button x-show="filters.date || filters.status || filters.class_name"
             @click="filters = {date:'', status:'', class_name:''}; load()"
             class="rounded-xl bg-white/5 px-4 py-2.5 text-sm text-slate-400 ring-1 ring-white/10 transition hover:bg-rose-500/20 hover:text-rose-300">✕ скинути</button>
-    <p class="ml-auto text-sm text-slate-400"><span class="font-bold text-slate-200" x-text="events.length"></span> подій</p>
+    <p class="ml-auto text-sm text-slate-400">
+      Показано <span class="font-bold text-slate-200" x-text="events.length"></span>
+      з <span class="font-bold text-slate-200" x-text="stats.total ?? 0"></span> подій
+    </p>
   </section>
 
   <section class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -343,6 +346,12 @@
     </template>
     <p x-show="!events.length" class="col-span-full rounded-2xl bg-white/5 p-12 text-center text-slate-400 ring-1 ring-white/10">Немає подій за вибраними фільтрами</p>
   </section>
+
+  <div x-show="hasMore" class="mt-6 flex justify-center">
+    <button @click="loadMore()" :disabled="loadingMore"
+            class="rounded-xl bg-white/5 px-6 py-3 text-sm font-semibold text-slate-200 ring-1 ring-white/10 transition hover:bg-white/10 disabled:cursor-wait disabled:opacity-50"
+            x-text="loadingMore ? 'Завантаження…' : 'Показати ще'"></button>
+  </div>
 
   <section class="mt-10 rounded-2xl bg-white/5 p-5 ring-1 ring-white/10 backdrop-blur">
     <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -411,6 +420,7 @@ const advancedPalette = {
 function app() {
   return {
     events: [], stats: {}, analytics: {}, videos: [], video: '', modal: null, toast: '',
+    pageSize: 120, hasMore: false, loadingMore: false,
     filters: { date: '', status: '', class_name: '' },
     range: { from: '', to: '', trucksOnly: false },
     advanced: {
@@ -439,8 +449,25 @@ function app() {
     },
     async load() {
       const q = new URLSearchParams(Object.entries(this.filters).filter(([, v]) => v));
+      q.set('limit', this.pageSize);
       [this.events, this.stats] = await Promise.all([
         (await fetch('/api/events?' + q)).json(), (await fetch('/api/stats?' + q)).json()]);
+      this.hasMore = this.events.length < (this.stats.total ?? 0);
+    },
+    async loadMore() {
+      if (this.loadingMore || !this.hasMore) return;
+      this.loadingMore = true;
+      try {
+        const q = new URLSearchParams(Object.entries(this.filters).filter(([, v]) => v));
+        q.set('limit', this.pageSize);
+        q.set('offset', this.events.length);
+        const response = await fetch('/api/events?' + q);
+        if (!response.ok) throw new Error(`events ${response.status}`);
+        this.events.push(...await response.json());
+        this.hasMore = this.events.length < (this.stats.total ?? 0);
+      } finally {
+        this.loadingMore = false;
+      }
     },
     rangeParams() {
       const p = new URLSearchParams();

@@ -99,9 +99,14 @@ def main() -> None:
     cfg.log_dir.mkdir(parents=True, exist_ok=True)
     setup_logging(cfg.model_copy(update={"log_file": cfg.log_dir / "batch.log"}))
 
-    session_factory = make_session_factory(cfg.db_url)
+    session_factory = make_session_factory(cfg.db_url, cfg.db_schema)
     with session_factory() as s:
-        done = set(s.scalars(select(Run.source).where(Run.finished_at.is_not(None))))
+        latest: dict[str, bool] = {}
+        for source, finished_at in s.execute(
+            select(Run.source, Run.finished_at).order_by(Run.id)
+        ):
+            latest[source] = finished_at is not None
+        done = {source for source, finished in latest.items() if finished}
 
     tasks, skipped, broken, hours = [], 0, 0, 0.0
     for f in sorted(cfg.source_dir.glob(cfg.pattern)):
@@ -124,6 +129,7 @@ def main() -> None:
         return
 
     running: dict[int, subprocess.Popen] = {}
+    failed: list[str] = []
     last_launch = 0.0
     try:
         while pending or running:
@@ -132,6 +138,7 @@ def main() -> None:
                 if proc and proc.poll() is not None:
                     if proc.returncode:
                         log.warning("gpu%d child exited with code %d", device, proc.returncode)
+                        failed.append(f"gpu{device}: exit {proc.returncode}")
                     del running[device]
                 if device not in running and pending and time.monotonic() - last_launch >= cfg.stagger_s:
                     running[device] = launch(cfg, pending.pop(0), device)
@@ -149,6 +156,8 @@ def main() -> None:
         finished = s.scalar(select(func.count(func.distinct(Run.source)))
                             .where(Run.finished_at.is_not(None)))
     log.info("batch done; %d source(s) finished in db", finished)
+    if failed:
+        raise RuntimeError(f"{len(failed)} batch child process(es) failed: {', '.join(failed)}")
 
 
 if __name__ == "__main__":
